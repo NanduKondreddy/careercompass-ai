@@ -32,6 +32,7 @@ import {
 import { Badge } from "@/components/ui/badge";
 import { Progress } from "@/components/ui/progress";
 import { AiLoadingCard } from "@/components/AiLoadingCard";
+import { InterviewPracticeBox } from "@/components/InterviewPracticeBox";
 import {
   STORAGE_PROFILE_KEY,
   STORAGE_SKILLS_KEY,
@@ -51,6 +52,7 @@ import {
   getTotalWeekHours,
 } from "@/lib/roadmap";
 import type {
+  InterviewPracticeAttempt,
   InterviewQuestion,
   MilestoneQuizQuestion,
   ReadinessHistoryEntry,
@@ -837,6 +839,29 @@ export function RoadmapView({
     handleFinishQuiz(updated);
   }
 
+  function handleSaveInterviewAttempt(
+    weekNum: number,
+    questionIdx: number,
+    attempt: InterviewPracticeAttempt
+  ) {
+    if (!roadmap) return;
+    const updatedWeeks = roadmap.weeks.map((w) => {
+      if (w.week !== weekNum || !w.interviewQuestions) return w;
+      const updatedQuestions = w.interviewQuestions.map((iq, idx) => {
+        if (idx !== questionIdx) return iq;
+        return {
+          ...iq,
+          attempts: [...(iq.attempts ?? []), attempt],
+        };
+      });
+      return {
+        ...w,
+        interviewQuestions: updatedQuestions,
+      };
+    });
+    saveRoadmap({ ...roadmap, weeks: updatedWeeks });
+  }
+
   async function handleToggleInterviewPrep(week: RoadmapWeek) {
     const isCurrentlyOpen = Boolean(openInterviewWeeks[week.week]);
     if (isCurrentlyOpen) {
@@ -1524,10 +1549,20 @@ export function RoadmapView({
                                         : "Show what a good answer covers"}
                                     </button>
                                     {isShown && (
-                                      <p className="text-xs text-muted-foreground rounded bg-indigo-50/50 border border-indigo-100 p-2.5">
+                                      <p className="text-xs text-slate-600 rounded bg-indigo-50/50 border border-indigo-100 p-2.5">
                                         {iq.what_a_good_answer_covers}
                                       </p>
                                     )}
+                                    <InterviewPracticeBox
+                                      question={iq}
+                                      onSaveAttempt={(attempt) =>
+                                        handleSaveInterviewAttempt(
+                                          week.week,
+                                          qIdx,
+                                          attempt
+                                        )
+                                      }
+                                    />
                                   </div>
                                 );
                               })}

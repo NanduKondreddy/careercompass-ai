@@ -27,6 +27,7 @@ import {
   BookOpen,
   Calendar,
   SlidersHorizontal,
+  MessageSquare,
   X,
 } from "lucide-react";
 import { Button } from "@/components/ui/button";
@@ -47,7 +48,10 @@ import {
 } from "@/components/OnboardingFlow";
 import { STORAGE_ROADMAP_KEY } from "@/components/RoadmapView";
 import { LEVEL_LABELS } from "@/lib/benchmarks";
-import { countMilestonesDone } from "@/lib/roadmap";
+import {
+  countMilestonesDone,
+  getInterviewReadinessStats,
+} from "@/lib/roadmap";
 import {
   scoreAllRoles,
   getTargetRoleResult,
@@ -416,11 +420,12 @@ export function CareerMatchView({
         );
         const weeksDiff =
           currentEstimate.weeksNeeded - whatIfEstimate.weeksNeeded;
+        const interviewStats = getInterviewReadinessStats(savedRoadmap);
 
         return (
           <div className="space-y-5">
-            {/* 4 Stat Tiles */}
-            <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-4">
+            {/* Stat Tiles */}
+            <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-5 gap-4">
               {/* Tile 1: Readiness % */}
               <Card className="rounded-2xl border-slate-200 bg-white shadow-sm transition-all duration-200 hover:shadow-md hover:-translate-y-0.5">
                 <CardContent className="p-5 space-y-3">
@@ -506,6 +511,36 @@ export function CareerMatchView({
                       Quizzes passed
                     </p>
                   </div>
+                </CardContent>
+              </Card>
+
+              {/* Tile 5: Interview readiness */}
+              <Card className="rounded-2xl border-slate-200 bg-white shadow-sm transition-all duration-200 hover:shadow-md hover:-translate-y-0.5 sm:col-span-2 lg:col-span-1">
+                <CardContent className="p-5 space-y-3">
+                  <div className="flex h-10 w-10 items-center justify-center rounded-full bg-indigo-50 text-indigo-600">
+                    <MessageSquare className="h-5 w-5" />
+                  </div>
+                  {interviewStats.readinessPct === null ? (
+                    <div>
+                      <p className="text-sm font-semibold text-slate-800 leading-snug">
+                        Practise interview questions in your roadmap
+                      </p>
+                      <p className="text-xs text-slate-600 mt-0.5">
+                        Interview readiness
+                      </p>
+                    </div>
+                  ) : (
+                    <div>
+                      <p className="text-3xl font-bold text-brand-gradient">
+                        {interviewStats.readinessPct}%
+                      </p>
+                      <p className="text-xs text-slate-600 mt-0.5">
+                        Interview readiness · {interviewStats.practisedCount}{" "}
+                        question{interviewStats.practisedCount === 1 ? "" : "s"}{" "}
+                        practised
+                      </p>
+                    </div>
+                  )}
                 </CardContent>
               </Card>
             </div>

@@ -84,3 +84,32 @@ export function countMilestonesDone(roadmap: StoredRoadmap | null): number {
   if (!roadmap || !Array.isArray(roadmap.weeks)) return 0;
   return roadmap.weeks.filter((w) => w.milestoneStatus === "passed").length;
 }
+
+export function getInterviewReadinessStats(roadmap: StoredRoadmap | null): {
+  practisedCount: number;
+  readinessPct: number | null;
+} {
+  if (!roadmap || !Array.isArray(roadmap.weeks)) {
+    return { practisedCount: 0, readinessPct: null };
+  }
+
+  let practisedCount = 0;
+  let totalBestScore = 0;
+
+  for (const week of roadmap.weeks) {
+    for (const iq of week.interviewQuestions ?? []) {
+      if (iq.attempts && iq.attempts.length > 0) {
+        const bestScore = Math.max(...iq.attempts.map((a) => a.score));
+        practisedCount += 1;
+        totalBestScore += bestScore;
+      }
+    }
+  }
+
+  if (practisedCount === 0) {
+    return { practisedCount: 0, readinessPct: null };
+  }
+
+  const readinessPct = Math.round((totalBestScore / practisedCount) * 10);
+  return { practisedCount, readinessPct };
+}

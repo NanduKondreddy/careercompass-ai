@@ -1,6 +1,11 @@
 export type ExperienceLevel = "Beginner" | "Intermediate" | "Advanced";
 
-export type SkillSource = "resume" | "GitHub" | "typed" | "milestone quiz";
+export type SkillSource =
+  | "resume"
+  | "GitHub"
+  | "typed"
+  | "milestone quiz"
+  | "project proof";
 
 export interface UserProfile {
   name: string;
@@ -134,11 +139,22 @@ export interface MilestoneQuizQuestion {
   concept: string;
 }
 
+export interface InterviewPracticeAttempt {
+  answer: string;
+  score: number;
+  covered: string[];
+  missing: string[];
+  feedback: string;
+  better_answer: string;
+  createdAt: string;
+}
+
 export interface InterviewQuestion {
   type: "technical" | "behavioral";
   topic: string;
   question: string;
   what_a_good_answer_covers: string;
+  attempts?: InterviewPracticeAttempt[];
 }
 
 export interface RoadmapWeek {
@@ -200,10 +216,39 @@ export interface ProjectPrd {
   skills_proven: string[];
 }
 
+export interface ProjectProofMilestone {
+  milestone: string;
+  status: "found" | "partial" | "missing";
+  evidence: string;
+}
+
+export interface ProjectProofSkill {
+  skill: string;
+  proven: boolean;
+  evidence: string;
+}
+
+export interface ProjectProofResult {
+  repoUrl: string;
+  repoKey: string;
+  summary: string;
+  milestones: ProjectProofMilestone[];
+  skills: ProjectProofSkill[];
+  verifiedAt: string;
+  readinessDelta?: {
+    oldReadiness: number;
+    newReadiness: number;
+    daysEarlier: number;
+    levelledUp: string[];
+  };
+}
+
 export interface StoredProjectsData {
   role: string;
   projects: ProjectIdea[];
   prds: Record<string, ProjectPrd>;
+  proofs?: Record<string, ProjectProofResult>;
+  verifiedRepoSkills?: Record<string, string[]>;
 }
 
 export interface ExtractedJobSkill {

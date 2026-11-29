@@ -18,6 +18,9 @@ import {
   ListChecks,
   Award,
   FolderGit2,
+  GitBranch,
+  ShieldCheck,
+  CheckCircle2,
 } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import {
@@ -29,17 +32,30 @@ import {
   CardTitle,
 } from "@/components/ui/card";
 import { Badge } from "@/components/ui/badge";
+import { Input } from "@/components/ui/input";
+import { Label } from "@/components/ui/label";
 import { AiLoadingCard } from "@/components/AiLoadingCard";
 import {
   STORAGE_PROFILE_KEY,
   STORAGE_SKILLS_KEY,
 } from "@/components/OnboardingFlow";
-import { scoreAllRoles, getTargetRoleResult } from "@/lib/scoring";
+import { STORAGE_READINESS_HISTORY_KEY } from "@/components/CareerMatchView";
+import { STORAGE_ROADMAP_KEY } from "@/components/RoadmapView";
+import { benchmarks } from "@/lib/benchmarks";
+import {
+  scoreAllRoles,
+  getTargetRoleResult,
+  calculateJobReadyEstimate,
+  getUntickedRemedialHours,
+} from "@/lib/scoring";
 import type {
   ProjectIdea,
   ProjectPrd,
+  ProjectProofResult,
+  ReadinessHistoryEntry,
   SkillLevelRecord,
   StoredProjectsData,
+  StoredRoadmap,
   UserProfile,
 } from "@/types/career";
 
@@ -138,6 +154,9 @@ export function ProjectsView({
   const [errorMessage, setErrorMessage] = useState<string | null>(null);
   const [copied, setCopied] = useState(false);
   const [hydrated, setHydrated] = useState(false);
+  const [repoUrlInput, setRepoUrlInput] = useState("");
+  const [isVerifyingProof, setIsVerifyingProof] = useState(false);
+  const [proofError, setProofError] = useState<string | null>(null);
 
   useEffect(() => {
     let cancelled = false;
@@ -356,6 +375,225 @@ export function ProjectsView({
       setTimeout(() => setCopied(false), 2000);
     } catch {
       setErrorMessage("Could not copy to clipboard. Please copy manually.");
+    }
+  }
+
+  async function handleVerifyProject(
+    e: React.FormEvent,
+    project: ProjectIdea,
+    prd: ProjectPrd
+  ) {
+    e.preventDefault();
+    if (!profile || !projectsData) return;
+    setProofError(null);
+
+    const trimmedUrl = repoUrlInput.trim();
+    if (!trimmedUrl) {
+      setProofError("Please paste your GitHub repository URL.");
+      return;
+    }
+
+    setIsVerifyingProof(true);
+    try {
+      const res = await fetch("/api/project-proof", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({
+          repoUrl: trimmedUrl,
+          prd: {
+            summary: prd.summary,
+            milestones: prd.milestones,
+            api_endpoints: prd.api_endpoints,
+            db_schema: prd.db_schema.map((t) => ({ table: t.table })),
+            skills_proven: prd.skills_proven,
+          },
+        }),
+      });
+
+      const data = await res.json();
+      if (!res.ok) {
+        throw new Error(data.error || "Failed to verify repository.");
+      }
+
+      const repoKey = (data.repoKey as string).toLowerCase();
+      const provenSkills = (
+        data.skills as ProjectProofResult["skills"]
+      ).filter((s) => s.proven);
+
+      // Level up target role benchmark skills at most once per repo+skill
+      const roleBenchmark = benchmarks.roles.find(
+        (r) => r.role.toLowerCase() === profile.targetRole.toLowerCase()
+      );
+      const requiredBySkill = new Map<string, { name: string; req: number }>();
+      if (roleBenchmark) {
+        for (const s of roleBenchmark.skills) {
+          requiredBySkill.set(s.name.toLowerCase(), {
+            name: s.name,
+            req: s.required,
+          });
+        }
+      }
+
+      const existingRepoSkillsMap = projectsData.verifiedRepoSkills ?? {};
+      const alreadyVerifiedForRepo = new Set(
+        (existingRepoSkillsMap[repoKey] ?? []).map((s) => s.toLowerCase())
+      );
+
+      let remedialHours = 0;
+      try {
+        const rawRoadmap = localStorage.getItem(STORAGE_ROADMAP_KEY);
+        if (rawRoadmap) {
+          remedialHours = getUntickedRemedialHours(
+            JSON.parse(rawRoadmap) as StoredRoadmap
+          );
+        }
+      } catch {
+        // Ignore roadmap parse error
+      }
+
+      const oldAll = scoreAllRoles(skillLevels);
+      const oldTarget = getTargetRoleResult(oldAll, profile.targetRole);
+      const oldReadiness = oldTarget?.matchPct ?? 0;
+      const oldEstimate = calculateJobReadyEstimate(
+        oldTarget?.gaps ?? [],
+        profile.hoursPerWeek,
+        remedialHours
+      );
+
+      const updatedSkills = [...skillLevels];
+      const newlyLevelledUp: string[] = [];
+
+      for (const ps of provenSkills) {
+        const key = ps.skill.trim().toLowerCase();
+        const benchmarkInfo = requiredBySkill.get(key);
+        if (!benchmarkInfo) continue;
+        if (alreadyVerifiedForRepo.has(key)) continue;
+
+        alreadyVerifiedForRepo.add(key);
+
+        const existingIdx = updatedSkills.findIndex(
+          (s) => s.name.trim().toLowerCase() === key
+        );
+        if (existingIdx >= 0) {
+          const existing = updatedSkills[existingIdx];
+          const from = existing.verified_level;
+          const to = Math.min(benchmarkInfo.req, from + 1);
+          const nextSources = Array.from(
+            new Set([...existing.sources, "project proof" as const])
+          );
+          updatedSkills[existingIdx] = {
+            ...existing,
+            verified_level: to,
+            verified: true,
+            statusLabel: "Verified",
+            sources: nextSources,
+          };
+          if (to > from) {
+            newlyLevelledUp.push(benchmarkInfo.name);
+          }
+        } else {
+          const to = Math.min(benchmarkInfo.req, 1);
+          updatedSkills.push({
+            name: benchmarkInfo.name,
+            claimed_level: to,
+            verified_level: to,
+            sources: ["project proof"],
+            evidence: `Proven by repository ${repoKey}`,
+            verified: true,
+            statusLabel: "Verified",
+          });
+          newlyLevelledUp.push(benchmarkInfo.name);
+        }
+      }
+
+      let readinessDelta: ProjectProofResult["readinessDelta"];
+
+      if (newlyLevelledUp.length > 0) {
+        localStorage.setItem(STORAGE_SKILLS_KEY, JSON.stringify(updatedSkills));
+        setSkillLevels(updatedSkills);
+
+        const newAll = scoreAllRoles(updatedSkills);
+        const newTarget = getTargetRoleResult(newAll, profile.targetRole);
+        const newReadiness = newTarget?.matchPct ?? oldReadiness;
+        const newEstimate = calculateJobReadyEstimate(
+          newTarget?.gaps ?? [],
+          profile.hoursPerWeek,
+          remedialHours
+        );
+        const daysEarlier = Math.max(
+          0,
+          Math.round(
+            (new Date(oldEstimate.jobReadyDateIso).getTime() -
+              new Date(newEstimate.jobReadyDateIso).getTime()) /
+              86400000
+          )
+        );
+
+        try {
+          const rawHistory = localStorage.getItem(
+            STORAGE_READINESS_HISTORY_KEY
+          );
+          const existingHistory: ReadinessHistoryEntry[] = rawHistory
+            ? (JSON.parse(rawHistory) as ReadinessHistoryEntry[])
+            : [];
+          const nextHistory: ReadinessHistoryEntry[] = [
+            ...existingHistory,
+            {
+              role: profile.targetRole,
+              matchPct: newReadiness,
+              time: new Date().toISOString(),
+              jobReadyDate: newEstimate.jobReadyDateIso,
+            },
+          ];
+          localStorage.setItem(
+            STORAGE_READINESS_HISTORY_KEY,
+            JSON.stringify(nextHistory)
+          );
+        } catch {
+          // Ignore history storage errors
+        }
+
+        readinessDelta = {
+          oldReadiness,
+          newReadiness,
+          daysEarlier,
+          levelledUp: newlyLevelledUp,
+        };
+      }
+
+      const proofResult: ProjectProofResult = {
+        repoUrl: trimmedUrl,
+        repoKey,
+        summary: data.summary as string,
+        milestones: data.milestones as ProjectProofResult["milestones"],
+        skills: data.skills as ProjectProofResult["skills"],
+        verifiedAt: new Date().toISOString(),
+        readinessDelta,
+      };
+
+      const nextData: StoredProjectsData = {
+        ...projectsData,
+        proofs: {
+          ...(projectsData.proofs ?? {}),
+          [project.id]: proofResult,
+        },
+        verifiedRepoSkills: {
+          ...existingRepoSkillsMap,
+          [repoKey]: Array.from(alreadyVerifiedForRepo),
+        },
+      };
+
+      localStorage.setItem(STORAGE_PROJECTS_KEY, JSON.stringify(nextData));
+      setProjectsData(nextData);
+      onProgressChange?.();
+    } catch (err) {
+      setProofError(
+        err instanceof Error
+          ? err.message
+          : "Could not verify your repository. Please try again."
+      );
+    } finally {
+      setIsVerifyingProof(false);
     }
   }
 
@@ -643,6 +881,168 @@ export function ProjectsView({
                 })}
               </div>
             </section>
+          </CardContent>
+        </Card>
+
+        {/* Built it? Prove it. */}
+        <Card className="rounded-2xl border-slate-200 bg-white shadow-sm">
+          <CardHeader>
+            <CardTitle className="text-lg font-semibold flex items-center gap-2">
+              <GitBranch className="h-5 w-5 text-indigo-600" />
+              Built it? Prove it.
+            </CardTitle>
+            <CardDescription className="text-slate-600">
+              Submit your public GitHub repository to verify your milestones and
+              level up proven skills.
+            </CardDescription>
+          </CardHeader>
+          <CardContent className="space-y-4">
+            <form
+              onSubmit={(e) =>
+                handleVerifyProject(e, selectedProject, selectedPrd)
+              }
+              className="flex flex-col sm:flex-row gap-3"
+            >
+              <div className="flex-1 space-y-1">
+                <Label htmlFor="repo-proof-url" className="sr-only">
+                  Paste your GitHub repo URL
+                </Label>
+                <Input
+                  id="repo-proof-url"
+                  placeholder="Paste your GitHub repo URL (e.g. github.com/owner/repo)"
+                  value={repoUrlInput}
+                  onChange={(e) => {
+                    setRepoUrlInput(e.target.value);
+                    if (proofError) setProofError(null);
+                  }}
+                />
+              </div>
+              <Button
+                type="submit"
+                disabled={isVerifyingProof}
+                className="bg-brand-gradient text-white border-0 shadow-sm shrink-0"
+              >
+                Verify my project
+              </Button>
+            </form>
+
+            {proofError && (
+              <div className="flex items-start gap-2.5 rounded-lg border border-red-200 bg-red-50 p-3 text-xs text-red-800">
+                <AlertCircle className="h-4 w-4 shrink-0 text-red-600 mt-0.5" />
+                <span>{proofError}</span>
+              </div>
+            )}
+
+            {isVerifyingProof && (
+              <AiLoadingCard
+                messages={[
+                  "Reading your repository...",
+                  "Checking files and languages...",
+                  "Matching your code to the PRD...",
+                ]}
+                skeletonCount={2}
+                compact
+              />
+            )}
+
+            {!isVerifyingProof && projectsData?.proofs?.[selectedProject.id] && (() => {
+              const proof = projectsData.proofs[selectedProject.id];
+              return (
+                <div className="space-y-5 pt-3 border-t border-slate-200">
+                  {proof.readinessDelta && (
+                    <div className="rounded-xl border border-emerald-200 bg-emerald-50 p-3.5 text-sm text-emerald-900 space-y-1">
+                      <p className="font-semibold flex items-center gap-2">
+                        <CheckCircle2 className="h-4 w-4 text-emerald-600" />
+                        Readiness {proof.readinessDelta.oldReadiness}% →{" "}
+                        {proof.readinessDelta.newReadiness}%, job-ready date{" "}
+                        {proof.readinessDelta.daysEarlier} days earlier
+                      </p>
+                      <p className="text-xs text-emerald-800">
+                        Levelled up: {proof.readinessDelta.levelledUp.join(", ")}
+                      </p>
+                    </div>
+                  )}
+
+                  <div className="space-y-1.5">
+                    <p className="text-xs font-semibold uppercase tracking-wide text-slate-700">
+                      Verification Summary ({proof.repoKey})
+                    </p>
+                    <p className="text-sm text-slate-700 leading-relaxed">
+                      {proof.summary}
+                    </p>
+                  </div>
+
+                  {/* Milestones */}
+                  <div className="space-y-2">
+                    <p className="text-xs font-semibold uppercase tracking-wide text-slate-700">
+                      Milestones Checked
+                    </p>
+                    <div className="space-y-2">
+                      {proof.milestones.map((m, idx) => (
+                        <div
+                          key={idx}
+                          className="rounded-xl border border-slate-200 p-3 space-y-1"
+                        >
+                          <div className="flex items-center justify-between gap-2 flex-wrap">
+                            <span className="text-sm font-medium text-slate-900">
+                              {m.milestone}
+                            </span>
+                            <Badge
+                              variant="secondary"
+                              className={
+                                m.status === "found"
+                                  ? "bg-emerald-50 text-emerald-800 border border-emerald-200 text-xs capitalize"
+                                  : m.status === "partial"
+                                    ? "bg-amber-50 text-amber-800 border border-amber-200 text-xs capitalize"
+                                    : "bg-slate-100 text-slate-600 border border-slate-200 text-xs capitalize"
+                              }
+                            >
+                              {m.status}
+                            </Badge>
+                          </div>
+                          <p className="text-xs text-slate-600">{m.evidence}</p>
+                        </div>
+                      ))}
+                    </div>
+                  </div>
+
+                  {/* Skills */}
+                  <div className="space-y-2">
+                    <p className="text-xs font-semibold uppercase tracking-wide text-slate-700">
+                      Skills Checked
+                    </p>
+                    <div className="space-y-2">
+                      {proof.skills.map((s, idx) => (
+                        <div
+                          key={idx}
+                          className="rounded-xl border border-slate-200 p-3 space-y-1"
+                        >
+                          <div className="flex items-center justify-between gap-2 flex-wrap">
+                            <span className="text-sm font-medium text-slate-900">
+                              {s.skill}
+                            </span>
+                            {s.proven ? (
+                              <Badge className="bg-emerald-600 text-white text-xs">
+                                <ShieldCheck className="mr-1 h-3 w-3" />
+                                Proven by project
+                              </Badge>
+                            ) : (
+                              <Badge
+                                variant="secondary"
+                                className="bg-slate-100 text-slate-600 border border-slate-200 text-xs"
+                              >
+                                Not yet proven
+                              </Badge>
+                            )}
+                          </div>
+                          <p className="text-xs text-slate-600">{s.evidence}</p>
+                        </div>
+                      ))}
+                    </div>
+                  </div>
+                </div>
+              );
+            })()}
           </CardContent>
         </Card>
       </div>
