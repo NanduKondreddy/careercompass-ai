@@ -17,6 +17,7 @@ import {
   AlertTriangle,
   ListChecks,
   Award,
+  FolderGit2,
 } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import {
@@ -436,7 +437,7 @@ export function ProjectsView({
           </Button>
         </div>
 
-        <Card className="border-border bg-white shadow-xs">
+        <Card className="rounded-2xl border-slate-200 bg-white shadow-sm">
           <CardHeader className="border-b border-border pb-5">
             <div className="flex flex-wrap items-center gap-2 mb-2">
               <Badge className="bg-indigo-600 text-white">
@@ -650,19 +651,24 @@ export function ProjectsView({
 
   // Ideas Grid View
   return (
-    <div className="max-w-5xl mx-auto space-y-6">
+    <div className="max-w-5xl mx-auto space-y-8 animate-fade-slide-up">
       <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-4">
-        <div>
-          <h2 className="text-2xl font-semibold tracking-tight text-foreground">
-            Portfolio Projects
-          </h2>
-          <p className="text-sm text-muted-foreground">
-            Real-world project ideas for{" "}
-            <span className="font-medium text-foreground">
-              {profile.targetRole}
-            </span>{" "}
-            designed to close your top skill gaps.
-          </p>
+        <div className="flex items-start gap-3.5">
+          <div className="flex h-11 w-11 shrink-0 items-center justify-center rounded-xl bg-brand-gradient text-white shadow-sm">
+            <FolderGit2 className="h-5 w-5" />
+          </div>
+          <div>
+            <h2 className="text-3xl font-bold tracking-tight text-slate-900">
+              Portfolio Projects
+            </h2>
+            <p className="text-sm text-slate-600 mt-0.5">
+              Real-world project ideas for{" "}
+              <span className="font-semibold text-slate-900">
+                {profile.targetRole}
+              </span>{" "}
+              designed to close your top skill gaps.
+            </p>
+          </div>
         </div>
 
         <Button
@@ -738,7 +744,7 @@ export function ProjectsView({
             return (
               <Card
                 key={project.id}
-                className="border-border bg-white shadow-xs flex flex-col justify-between"
+                className="rounded-2xl border-slate-200 bg-white shadow-sm transition-all duration-200 hover:shadow-md hover:-translate-y-0.5 flex flex-col justify-between"
               >
                 <CardHeader className="space-y-2">
                   <div className="flex items-center justify-between gap-2">
@@ -794,7 +800,7 @@ export function ProjectsView({
                     type="button"
                     disabled={isGeneratingThis}
                     onClick={() => handleGenerateOrViewPrd(project)}
-                    className="w-full bg-indigo-600 hover:bg-indigo-700 text-white"
+                    className="w-full bg-brand-gradient text-white border-0 shadow-sm"
                   >
                     {isGeneratingThis ? (
                       <>

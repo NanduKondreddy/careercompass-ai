@@ -12,6 +12,9 @@ import {
   RotateCcw,
   ShieldCheck,
   ShieldAlert,
+  User,
+  CalendarClock,
+  Route,
 } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import {
@@ -489,53 +492,106 @@ export function OnboardingFlow({
     questions.length > 0 ? ((currentIndex + 1) / questions.length) * 100 : 0;
 
   return (
-    <div className="max-w-3xl mx-auto space-y-6">
+    <div className="max-w-4xl mx-auto space-y-8 animate-fade-slide-up">
       {step === "form" && skillLevels.length === 0 && (
-        <div className="rounded-xl border border-indigo-200 bg-gradient-to-br from-indigo-50 via-white to-white p-6 shadow-xs space-y-3">
-          <div>
-            <h1 className="text-2xl sm:text-3xl font-bold tracking-tight text-foreground">
-              CareerCompass AI
-            </h1>
-            <p className="text-sm sm:text-base text-indigo-700 font-medium mt-1">
-              Know where you stand. Know what to do next.
-            </p>
+        <section className="relative overflow-hidden rounded-2xl border border-indigo-100 bg-gradient-to-br from-indigo-50 via-violet-50/70 to-white p-7 sm:p-10 shadow-sm">
+          <div className="pointer-events-none absolute -top-24 -right-24 h-64 w-64 rounded-full bg-violet-300/30 blur-3xl" />
+          <div className="pointer-events-none absolute -bottom-24 -left-24 h-64 w-64 rounded-full bg-indigo-300/30 blur-3xl" />
+
+          <div className="relative space-y-6">
+            <div className="space-y-3 max-w-2xl">
+              <Badge className="rounded-full bg-white/90 text-indigo-700 border border-indigo-200 px-3 py-1 text-xs font-medium shadow-2xs">
+                CareerCompass AI
+              </Badge>
+              <h1 className="text-4xl sm:text-5xl font-bold tracking-tight text-slate-900 leading-tight">
+                Know where you stand.{" "}
+                <span className="text-brand-gradient">
+                  Know what to do next.
+                </span>
+              </h1>
+              <p className="text-base sm:text-lg text-slate-600 leading-relaxed">
+                CareerCompass AI verifies your skills, predicts your job-ready
+                date, and adapts your roadmap as you grow.
+              </p>
+            </div>
+
+            <div className="grid grid-cols-1 sm:grid-cols-3 gap-3.5">
+              <div className="rounded-xl border border-indigo-100/80 bg-white/80 backdrop-blur-xs p-4 flex items-center gap-3 shadow-2xs">
+                <div className="flex h-10 w-10 shrink-0 items-center justify-center rounded-full bg-indigo-100 text-indigo-600">
+                  <ShieldCheck className="h-5 w-5" />
+                </div>
+                <span className="text-sm font-semibold text-slate-800">
+                  Verified skills
+                </span>
+              </div>
+              <div className="rounded-xl border border-indigo-100/80 bg-white/80 backdrop-blur-xs p-4 flex items-center gap-3 shadow-2xs">
+                <div className="flex h-10 w-10 shrink-0 items-center justify-center rounded-full bg-violet-100 text-violet-600">
+                  <CalendarClock className="h-5 w-5" />
+                </div>
+                <span className="text-sm font-semibold text-slate-800">
+                  Job-ready date
+                </span>
+              </div>
+              <div className="rounded-xl border border-indigo-100/80 bg-white/80 backdrop-blur-xs p-4 flex items-center gap-3 shadow-2xs">
+                <div className="flex h-10 w-10 shrink-0 items-center justify-center rounded-full bg-emerald-100 text-emerald-600">
+                  <Route className="h-5 w-5" />
+                </div>
+                <span className="text-sm font-semibold text-slate-800">
+                  Adaptive roadmap
+                </span>
+              </div>
+            </div>
+
+            <div className="flex flex-wrap items-center gap-3 pt-1">
+              <Button
+                type="button"
+                onClick={() => {
+                  document
+                    .getElementById("profile-form-card")
+                    ?.scrollIntoView({ behavior: "smooth" });
+                }}
+                className="bg-brand-gradient text-white border-0 shadow-md shadow-indigo-600/20 px-5"
+              >
+                Get started
+                <ArrowRight className="ml-2 h-4 w-4" />
+              </Button>
+              <Button
+                type="button"
+                variant="outline"
+                onClick={() => {
+                  const card = document.getElementById("profile-form-card");
+                  card?.scrollIntoView({ behavior: "smooth" });
+                  setTimeout(() => {
+                    document.getElementById("demo-persona-trigger")?.click();
+                  }, 300);
+                }}
+                className="bg-white border-indigo-200 text-slate-800 hover:bg-indigo-50/50"
+              >
+                Try a demo persona
+              </Button>
+            </div>
           </div>
-          <div className="flex flex-wrap gap-2 pt-1">
-            <Badge
-              variant="secondary"
-              className="bg-white border border-indigo-200 text-slate-700"
-            >
-              1. Verify your skills
-            </Badge>
-            <Badge
-              variant="secondary"
-              className="bg-white border border-indigo-200 text-slate-700"
-            >
-              2. See your career match
-            </Badge>
-            <Badge
-              variant="secondary"
-              className="bg-white border border-indigo-200 text-slate-700"
-            >
-              3. Follow an adaptive roadmap
-            </Badge>
-          </div>
-        </div>
+        </section>
       )}
 
-      <div className="flex flex-col sm:flex-row sm:items-center sm:justify-between gap-2">
-        <div>
-          <h2 className="text-2xl font-semibold tracking-tight text-foreground">
-            Onboarding & Proof of Skill
-          </h2>
-          <p className="text-sm text-muted-foreground">
-            Build your skill profile and verify your top skills with a quick
-            diagnostic quiz.
-          </p>
+      <div className="flex flex-col sm:flex-row sm:items-center sm:justify-between gap-3">
+        <div className="flex items-start gap-3.5">
+          <div className="flex h-11 w-11 shrink-0 items-center justify-center rounded-xl bg-brand-gradient text-white shadow-sm">
+            <User className="h-5 w-5" />
+          </div>
+          <div>
+            <h2 className="text-3xl font-bold tracking-tight text-slate-900">
+              Onboarding & Proof of Skill
+            </h2>
+            <p className="text-sm text-slate-600 mt-0.5">
+              Build your skill profile and verify your top skills with a quick
+              diagnostic quiz.
+            </p>
+          </div>
         </div>
         <Badge
           variant="secondary"
-          className="w-fit bg-indigo-50 text-indigo-700 border-indigo-200"
+          className="w-fit rounded-full bg-indigo-50 text-indigo-700 border border-indigo-200 px-3 py-1"
         >
           {step === "form" && "Step 1 of 4: Profile"}
           {step === "claimed" && "Step 2 of 4: Claimed Skills"}
@@ -555,17 +611,22 @@ export function OnboardingFlow({
       )}
 
       {step === "form" && (
-        <Card className="border-border bg-white shadow-xs">
-          <CardHeader className="flex flex-col sm:flex-row sm:items-center sm:justify-between gap-4">
+        <Card
+          id="profile-form-card"
+          className="rounded-2xl border-slate-200 bg-white shadow-sm transition-all duration-200 hover:shadow-md"
+        >
+          <CardHeader className="flex flex-col sm:flex-row sm:items-center sm:justify-between gap-4 p-6">
             <div>
-              <CardTitle>Your Profile</CardTitle>
-              <CardDescription>
+              <CardTitle className="text-xl font-semibold">
+                Your Profile
+              </CardTitle>
+              <CardDescription className="text-slate-600">
                 Tell us about your background, target role, and experience so we
                 can extract and verify your skills.
               </CardDescription>
             </div>
             <div className="w-full sm:w-64 shrink-0 space-y-1">
-              <Label className="text-xs text-muted-foreground">
+              <Label className="text-xs text-slate-600">
                 Load demo persona
               </Label>
               <Select
@@ -574,7 +635,7 @@ export function OnboardingFlow({
                   if (val) handleLoadDemoPersona(val);
                 }}
               >
-                <SelectTrigger className="w-full">
+                <SelectTrigger id="demo-persona-trigger" className="w-full">
                   <SelectValue placeholder="Load demo persona..." />
                 </SelectTrigger>
                 <SelectContent>
@@ -741,7 +802,7 @@ export function OnboardingFlow({
               <Button
                 type="submit"
                 disabled={isAnalyzing}
-                className="bg-indigo-600 hover:bg-indigo-700 text-white"
+                className="bg-brand-gradient text-white border-0 shadow-sm"
               >
                 {isAnalyzing ? (
                   <>
@@ -903,7 +964,7 @@ export function OnboardingFlow({
                 type="button"
                 onClick={handleStartQuiz}
                 disabled={isGeneratingQuiz || claimedSkills.length === 0}
-                className="bg-indigo-600 hover:bg-indigo-700 text-white"
+                className="bg-brand-gradient text-white border-0 shadow-sm"
               >
                 {isGeneratingQuiz ? (
                   <>
@@ -1138,7 +1199,7 @@ export function OnboardingFlow({
             <Button
               type="button"
               onClick={onContinueToCareerMatch}
-              className="bg-indigo-600 hover:bg-indigo-700 text-white"
+              className="bg-brand-gradient text-white border-0 shadow-sm"
             >
               Continue to Career Match
               <ArrowRight className="ml-2 h-4 w-4" />
@@ -1160,7 +1221,7 @@ export function OnboardingFlow({
             <Button
               type="button"
               onClick={onContinueToCareerMatch}
-              className="bg-indigo-600 hover:bg-indigo-700 text-white shrink-0"
+              className="bg-brand-gradient text-white border-0 shadow-sm shrink-0"
             >
               Go to Career Match
               <ArrowRight className="ml-2 h-4 w-4" />

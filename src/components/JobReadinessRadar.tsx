@@ -161,12 +161,12 @@ export function JobReadinessRadar({
     <section className="space-y-4">
       <div className="flex items-center gap-2">
         <Radar className="h-5 w-5 text-indigo-600" />
-        <h3 className="text-lg font-semibold text-foreground">
+        <h3 className="text-xl font-semibold text-slate-900">
           Job Readiness Radar: check a real job
         </h3>
       </div>
 
-      <Card className="border-border bg-white shadow-xs">
+      <Card className="rounded-2xl border-slate-200 bg-white shadow-sm transition-all duration-200 hover:shadow-md">
         <form onSubmit={handleCheckJob}>
           <CardContent className="pt-5 space-y-3">
             <div className="flex items-center justify-between gap-2">
@@ -205,7 +205,7 @@ export function JobReadinessRadar({
               <Button
                 type="submit"
                 disabled={isChecking || isTooLong}
-                className="bg-indigo-600 hover:bg-indigo-700 text-white"
+                className="bg-brand-gradient text-white border-0 shadow-sm"
               >
                 Check my readiness
               </Button>
@@ -228,7 +228,7 @@ export function JobReadinessRadar({
 
       {/* Your jobs comparison list */}
       {rankedChecks.length > 0 && (
-        <Card className="border-border bg-white shadow-xs">
+        <Card className="rounded-2xl border-slate-200 bg-white shadow-sm transition-all duration-200 hover:shadow-md">
           <CardHeader className="pb-3">
             <CardTitle className="text-base">
               Your jobs ({rankedChecks.length}/3)
@@ -302,14 +302,14 @@ export function JobReadinessRadar({
 
       {/* Selected Job Result Card */}
       {activeItem && (
-        <Card className="border-indigo-200 bg-white shadow-xs">
+        <Card className="rounded-2xl border-indigo-200 bg-white shadow-sm transition-all duration-200 hover:shadow-md">
           <CardHeader className="border-b border-border pb-4">
             <CardDescription className="text-xs uppercase tracking-wide font-semibold text-indigo-700">
               {activeItem.check.job_title}
             </CardDescription>
             <CardTitle className="text-2xl font-bold text-foreground">
               You are{" "}
-              <span className="text-indigo-600">
+              <span className="text-brand-gradient">
                 {activeItem.score.matchPct}%
               </span>{" "}
               ready for this job

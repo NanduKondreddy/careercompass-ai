@@ -18,6 +18,7 @@ import {
   MessageSquare,
   X,
   ArrowRight,
+  Map as MapIcon,
 } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import {
@@ -946,27 +947,32 @@ export function RoadmapView({
       : 0;
 
   return (
-    <div className="max-w-4xl mx-auto space-y-6">
+    <div className="max-w-4xl mx-auto space-y-8 animate-fade-slide-up">
       {/* Header */}
       <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-4">
-        <div>
-          <h2 className="text-2xl font-semibold tracking-tight text-foreground">
-            Learning Roadmap
-          </h2>
-          <div className="flex flex-wrap items-center gap-2 mt-1.5 text-sm text-muted-foreground">
-            <Badge className="bg-indigo-600 text-white">
-              {profile.targetRole}
-            </Badge>
-            <span>·</span>
-            <span className="font-medium text-foreground">
-              {roleResult?.matchPct ?? 0}% Readiness
-            </span>
-            <span>·</span>
-            <span>
-              {roadmap?.weeks.length ?? profile.targetWeeks} weeks
-            </span>
-            <span>·</span>
-            <span>{profile.hoursPerWeek} hrs/week</span>
+        <div className="flex items-start gap-3.5">
+          <div className="flex h-11 w-11 shrink-0 items-center justify-center rounded-xl bg-brand-gradient text-white shadow-sm">
+            <MapIcon className="h-5 w-5" />
+          </div>
+          <div>
+            <h2 className="text-3xl font-bold tracking-tight text-slate-900">
+              Learning Roadmap
+            </h2>
+            <div className="flex flex-wrap items-center gap-2 mt-1 text-sm text-slate-600">
+              <Badge className="rounded-full bg-brand-gradient text-white border-0">
+                {profile.targetRole}
+              </Badge>
+              <span>·</span>
+              <span className="font-semibold text-slate-900">
+                {roleResult?.matchPct ?? 0}% Readiness
+              </span>
+              <span>·</span>
+              <span>
+                {roadmap?.weeks.length ?? profile.targetWeeks} weeks
+              </span>
+              <span>·</span>
+              <span>{profile.hoursPerWeek} hrs/week</span>
+            </div>
           </div>
         </div>
 
@@ -1226,8 +1232,8 @@ export function RoadmapView({
                 <Card
                   className={
                     isCurrent
-                      ? "border-indigo-300 ring-1 ring-indigo-100 bg-white shadow-xs"
-                      : "border-border bg-white shadow-xs"
+                      ? "rounded-2xl border-indigo-300 ring-1 ring-indigo-100 bg-white shadow-sm transition-all duration-200 hover:shadow-md"
+                      : "rounded-2xl border-slate-200 bg-white shadow-sm transition-all duration-200 hover:shadow-md"
                   }
                 >
                   <button
@@ -1420,7 +1426,7 @@ export function RoadmapView({
                               !canTakeQuiz || isLoadingQuizForWeek === week.week
                             }
                             onClick={() => handleStartMilestoneQuiz(week)}
-                            className="bg-indigo-600 hover:bg-indigo-700 text-white shrink-0"
+                            className="bg-brand-gradient text-white border-0 shadow-sm shrink-0"
                           >
                             {isLoadingQuizForWeek === week.week ? (
                               <>
@@ -1536,7 +1542,7 @@ export function RoadmapView({
           })}
           </div>
 
-          <Card className="border-indigo-200 bg-indigo-50/40 shadow-xs">
+          <Card className="rounded-2xl border-indigo-200 bg-indigo-50/40 shadow-sm transition-all duration-200 hover:shadow-md">
             <CardContent className="flex flex-col sm:flex-row sm:items-center justify-between gap-4 py-5">
               <div>
                 <p className="text-sm font-semibold text-foreground">
@@ -1550,7 +1556,7 @@ export function RoadmapView({
               <Button
                 type="button"
                 onClick={onGoToProjects}
-                className="bg-indigo-600 hover:bg-indigo-700 text-white shrink-0"
+                className="bg-brand-gradient text-white border-0 shadow-sm shrink-0"
               >
                 Go to Projects
                 <ArrowRight className="ml-2 h-4 w-4" />
