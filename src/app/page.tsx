@@ -1,7 +1,7 @@
 "use client";
 
 import { useState, useCallback, useEffect } from "react";
-import { Lock, Clock } from "lucide-react";
+import { Lock, Clock, Loader2 } from "lucide-react";
 import { Sidebar, type NavTab } from "@/components/Sidebar";
 import {
   OnboardingFlow,
@@ -19,9 +19,26 @@ import {
 } from "@/components/ui/card";
 import { Button } from "@/components/ui/button";
 
+export const STORAGE_ACTIVE_TAB_KEY = "careercompass_active_tab";
+const VALID_TABS: NavTab[] = ["Profile", "Career Match", "Roadmap", "Projects"];
+
+function isValidTab(value: string | null): value is NavTab {
+  return Boolean(value && VALID_TABS.includes(value as NavTab));
+}
+
 export default function HomePage() {
   const [activeTab, setActiveTab] = useState<NavTab>("Profile");
   const [profileCompleted, setProfileCompleted] = useState(false);
+  const [hydrated, setHydrated] = useState(false);
+
+  const handleSelectTab = useCallback((tab: NavTab) => {
+    setActiveTab(tab);
+    try {
+      localStorage.setItem(STORAGE_ACTIVE_TAB_KEY, tab);
+    } catch {
+      // Ignore storage errors
+    }
+  }, []);
 
   useEffect(() => {
     let cancelled = false;
@@ -30,11 +47,19 @@ export default function HomePage() {
       try {
         const hasProfile = Boolean(localStorage.getItem(STORAGE_PROFILE_KEY));
         const hasSkills = Boolean(localStorage.getItem(STORAGE_SKILLS_KEY));
-        if (hasProfile && hasSkills) {
-          setProfileCompleted(true);
+        const isComplete = hasProfile && hasSkills;
+        setProfileCompleted(isComplete);
+
+        const savedTab = localStorage.getItem(STORAGE_ACTIVE_TAB_KEY);
+        if (isValidTab(savedTab)) {
+          setActiveTab(savedTab);
+        } else if (isComplete) {
+          setActiveTab("Career Match");
         }
       } catch {
         // Ignore storage errors
+      } finally {
+        setHydrated(true);
       }
     });
     return () => {
@@ -47,11 +72,20 @@ export default function HomePage() {
   }, []);
 
   const renderContent = () => {
+    if (!hydrated) {
+      return (
+        <div className="flex items-center justify-center py-20 text-muted-foreground">
+          <Loader2 className="h-5 w-5 animate-spin mr-2 text-indigo-600" />
+          Loading...
+        </div>
+      );
+    }
+
     if (activeTab === "Profile") {
       return (
         <OnboardingFlow
           onProfileSaved={handleProfileSaved}
-          onContinueToCareerMatch={() => setActiveTab("Career Match")}
+          onContinueToCareerMatch={() => handleSelectTab("Career Match")}
         />
       );
     }
@@ -70,7 +104,7 @@ export default function HomePage() {
             <CardContent>
               <Button
                 type="button"
-                onClick={() => setActiveTab("Profile")}
+                onClick={() => handleSelectTab("Profile")}
                 className="bg-indigo-600 hover:bg-indigo-700 text-white"
               >
                 Go to Profile
@@ -83,14 +117,14 @@ export default function HomePage() {
 
     if (activeTab === "Career Match") {
       return (
-        <CareerMatchView onGoToRoadmap={() => setActiveTab("Roadmap")} />
+        <CareerMatchView onGoToRoadmap={() => handleSelectTab("Roadmap")} />
       );
     }
 
     if (activeTab === "Roadmap") {
       return (
         <RoadmapView
-          onGoToCareerMatch={() => setActiveTab("Career Match")}
+          onGoToCareerMatch={() => handleSelectTab("Career Match")}
         />
       );
     }
@@ -109,7 +143,7 @@ export default function HomePage() {
             <Button
               type="button"
               variant="outline"
-              onClick={() => setActiveTab("Career Match")}
+              onClick={() => handleSelectTab("Career Match")}
             >
               Back to Career Match
             </Button>
@@ -123,7 +157,7 @@ export default function HomePage() {
     <div className="min-h-screen flex flex-col md:flex-row bg-slate-50/70 text-foreground">
       <Sidebar
         activeTab={activeTab}
-        onSelectTab={setActiveTab}
+        onSelectTab={handleSelectTab}
         profileCompleted={profileCompleted}
       />
 
