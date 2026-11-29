@@ -1,0 +1,989 @@
+"use client";
+
+import { useState, useEffect } from "react";
+import {
+  Loader2,
+  CheckCircle2,
+  AlertCircle,
+  Sparkles,
+  GitBranch,
+  FileText,
+  ArrowRight,
+  RotateCcw,
+  ShieldCheck,
+  ShieldAlert,
+} from "lucide-react";
+import { Button } from "@/components/ui/button";
+import {
+  Card,
+  CardContent,
+  CardDescription,
+  CardFooter,
+  CardHeader,
+  CardTitle,
+} from "@/components/ui/card";
+import { Input } from "@/components/ui/input";
+import { Label } from "@/components/ui/label";
+import { Textarea } from "@/components/ui/textarea";
+import {
+  Select,
+  SelectContent,
+  SelectItem,
+  SelectTrigger,
+  SelectValue,
+} from "@/components/ui/select";
+import { Badge } from "@/components/ui/badge";
+import { Progress } from "@/components/ui/progress";
+import { getBenchmarkRoles, LEVEL_LABELS } from "@/lib/benchmarks";
+import { mergeAndNormalizeSkills } from "@/lib/skill-normalization";
+import type {
+  ClaimedSkill,
+  DiagnosticQuestion,
+  ExperienceLevel,
+  GitHubAnalysisResult,
+  SkillLevelRecord,
+  UserProfile,
+} from "@/types/career";
+
+export const STORAGE_PROFILE_KEY = "careercompass_profile";
+export const STORAGE_SKILLS_KEY = "careercompass_skill_levels";
+export const STORAGE_OTHER_SKILLS_KEY = "careercompass_other_skills";
+
+type Step = "form" | "claimed" | "quiz" | "summary";
+
+interface OnboardingFlowProps {
+  onProfileSaved: (saved: boolean) => void;
+  onContinueToCareerMatch: () => void;
+}
+
+const EXPERIENCE_LEVELS: ExperienceLevel[] = [
+  "Beginner",
+  "Intermediate",
+  "Advanced",
+];
+
+export function OnboardingFlow({
+  onProfileSaved,
+  onContinueToCareerMatch,
+}: OnboardingFlowProps) {
+  const roles = getBenchmarkRoles();
+
+  const [step, setStep] = useState<Step>("form");
+
+  // Profile form state
+  const [name, setName] = useState("");
+  const [education, setEducation] = useState("");
+  const [year, setYear] = useState("");
+  const [interestsInput, setInterestsInput] = useState("");
+  const [skillsInput, setSkillsInput] = useState("");
+  const [experienceLevel, setExperienceLevel] =
+    useState<ExperienceLevel>("Beginner");
+  const [targetRole, setTargetRole] = useState("Not sure");
+  const [hoursPerWeek, setHoursPerWeek] = useState("10");
+  const [targetWeeks, setTargetWeeks] = useState("12");
+  const [resumeText, setResumeText] = useState("");
+  const [githubUsername, setGithubUsername] = useState("");
+
+  // Extracted & diagnostic state
+  const [claimedSkills, setClaimedSkills] = useState<ClaimedSkill[]>([]);
+  const [otherSkills, setOtherSkills] = useState<ClaimedSkill[]>([]);
+  const [githubData, setGithubData] = useState<GitHubAnalysisResult | null>(
+    null
+  );
+  const [questions, setQuestions] = useState<DiagnosticQuestion[]>([]);
+  const [currentIndex, setCurrentIndex] = useState(0);
+  const [selectedOption, setSelectedOption] = useState<number | null>(null);
+  const [hasSubmittedAnswer, setHasSubmittedAnswer] = useState(false);
+  const [answers, setAnswers] = useState<number[]>([]);
+  const [skillLevels, setSkillLevels] = useState<SkillLevelRecord[]>([]);
+
+  // Loading & error state
+  const [isAnalyzing, setIsAnalyzing] = useState(false);
+  const [isGeneratingQuiz, setIsGeneratingQuiz] = useState(false);
+  const [errorMessage, setErrorMessage] = useState<string | null>(null);
+
+  // Hydrate from localStorage on mount
+  useEffect(() => {
+    let cancelled = false;
+    queueMicrotask(() => {
+      if (cancelled) return;
+      try {
+        const savedProfileRaw = localStorage.getItem(STORAGE_PROFILE_KEY);
+        const savedSkillsRaw = localStorage.getItem(STORAGE_SKILLS_KEY);
+        const savedOtherSkillsRaw = localStorage.getItem(
+          STORAGE_OTHER_SKILLS_KEY
+        );
+
+        if (savedProfileRaw) {
+          const parsed = JSON.parse(savedProfileRaw) as UserProfile;
+          setName(parsed.name || "");
+          setEducation(parsed.education || "");
+          setYear(parsed.year || "");
+          setInterestsInput((parsed.interests || []).join(", "));
+          setSkillsInput((parsed.currentSkills || []).join(", "));
+          setExperienceLevel(parsed.experienceLevel || "Beginner");
+          setTargetRole(parsed.targetRole || "Not sure");
+          setHoursPerWeek(String(parsed.hoursPerWeek ?? 10));
+          setTargetWeeks(String(parsed.targetWeeks ?? 12));
+          setResumeText(parsed.resumeText || "");
+          setGithubUsername(parsed.githubUsername || "");
+        }
+
+        if (savedOtherSkillsRaw) {
+          const parsedOther = JSON.parse(savedOtherSkillsRaw) as ClaimedSkill[];
+          if (Array.isArray(parsedOther)) {
+            setOtherSkills(parsedOther);
+          }
+        }
+
+        if (savedSkillsRaw) {
+          const parsedSkills = JSON.parse(savedSkillsRaw) as SkillLevelRecord[];
+          if (Array.isArray(parsedSkills) && parsedSkills.length > 0) {
+            setSkillLevels(parsedSkills);
+            setStep("summary");
+            onProfileSaved(true);
+          }
+        }
+      } catch {
+        // Ignore malformed localStorage entries
+      }
+    });
+    return () => {
+      cancelled = true;
+    };
+  }, [onProfileSaved]);
+
+  function buildProfileObject(): UserProfile {
+    return {
+      name: name.trim(),
+      education: education.trim(),
+      year: year.trim(),
+      interests: interestsInput
+        .split(",")
+        .map((s) => s.trim())
+        .filter(Boolean),
+      currentSkills: skillsInput
+        .split(",")
+        .map((s) => s.trim())
+        .filter(Boolean),
+      experienceLevel,
+      targetRole,
+      hoursPerWeek: Math.max(1, Number(hoursPerWeek) || 1),
+      targetWeeks: Math.max(1, Number(targetWeeks) || 1),
+      resumeText: resumeText.trim(),
+      githubUsername: githubUsername.trim(),
+    };
+  }
+
+  async function handleAnalyzeProfile(e: React.FormEvent) {
+    e.preventDefault();
+    setErrorMessage(null);
+
+    const profile = buildProfileObject();
+    if (!profile.name || !profile.education || !profile.year) {
+      setErrorMessage("Please fill in your name, education, and year.");
+      return;
+    }
+
+    if (
+      profile.currentSkills.length === 0 &&
+      !profile.resumeText &&
+      !profile.githubUsername
+    ) {
+      setErrorMessage(
+        "Please enter at least one skill, paste resume text, or provide a GitHub username."
+      );
+      return;
+    }
+
+    setIsAnalyzing(true);
+    try {
+      const extractPromise =
+        profile.currentSkills.length > 0 || profile.resumeText
+          ? fetch("/api/extract-skills", {
+              method: "POST",
+              headers: { "Content-Type": "application/json" },
+              body: JSON.stringify({
+                resumeText: profile.resumeText,
+                typedSkills: profile.currentSkills,
+                experienceLevel: profile.experienceLevel,
+              }),
+            }).then(async (res) => {
+              const data = await res.json();
+              if (!res.ok) {
+                throw new Error(
+                  data.error || "Failed to extract skills with AI."
+                );
+              }
+              return data as {
+                skills: Array<{
+                  name: string;
+                  claimed_level: number;
+                  evidence: string;
+                }>;
+              };
+            })
+          : Promise.resolve({ skills: [] });
+
+      const githubPromise = profile.githubUsername
+        ? fetch("/api/github", {
+            method: "POST",
+            headers: { "Content-Type": "application/json" },
+            body: JSON.stringify({ username: profile.githubUsername }),
+          }).then(async (res) => {
+            const data = await res.json();
+            if (!res.ok) {
+              throw new Error(
+                data.error || "Failed to fetch GitHub profile."
+              );
+            }
+            return data as GitHubAnalysisResult;
+          })
+        : Promise.resolve(null);
+
+      const [extractResult, ghResult] = await Promise.all([
+        extractPromise,
+        githubPromise,
+      ]);
+
+      const { benchmarkSkills, otherSkills: extraSkills } =
+        mergeAndNormalizeSkills(
+          extractResult.skills,
+          profile.currentSkills,
+          Boolean(profile.resumeText),
+          ghResult,
+          profile.experienceLevel
+        );
+
+      if (benchmarkSkills.length === 0 && extraSkills.length === 0) {
+        setErrorMessage(
+          "No technical skills were detected. Please add at least one skill or more detail in your resume."
+        );
+        return;
+      }
+
+      setGithubData(ghResult);
+      setClaimedSkills(benchmarkSkills);
+      setOtherSkills(extraSkills);
+      setStep("claimed");
+    } catch (err) {
+      setErrorMessage(
+        err instanceof Error
+          ? err.message
+          : "Something went wrong while analyzing your profile. Please try again."
+      );
+    } finally {
+      setIsAnalyzing(false);
+    }
+  }
+
+  async function handleStartQuiz() {
+    setErrorMessage(null);
+    const topSkills = claimedSkills.slice(0, 3).map((s) => s.name);
+
+    if (topSkills.length === 0) {
+      setErrorMessage("No skills available to quiz.");
+      return;
+    }
+
+    setIsGeneratingQuiz(true);
+    try {
+      const res = await fetch("/api/diagnostic", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ skills: topSkills }),
+      });
+      const data = await res.json();
+      if (!res.ok) {
+        throw new Error(
+          data.error || "Failed to generate the diagnostic quiz."
+        );
+      }
+
+      const quizQuestions = (data.questions || []) as DiagnosticQuestion[];
+      if (quizQuestions.length === 0) {
+        throw new Error("The AI did not return any quiz questions.");
+      }
+
+      setQuestions(quizQuestions);
+      setCurrentIndex(0);
+      setSelectedOption(null);
+      setHasSubmittedAnswer(false);
+      setAnswers([]);
+      setStep("quiz");
+    } catch (err) {
+      setErrorMessage(
+        err instanceof Error
+          ? err.message
+          : "Unable to generate diagnostic quiz. Please try again."
+      );
+    } finally {
+      setIsGeneratingQuiz(false);
+    }
+  }
+
+  function handleCheckAnswer() {
+    if (selectedOption === null) return;
+    setHasSubmittedAnswer(true);
+  }
+
+  function handleNextQuestion() {
+    if (selectedOption === null) return;
+    const updatedAnswers = [...answers, selectedOption];
+    setAnswers(updatedAnswers);
+
+    if (currentIndex + 1 < questions.length) {
+      setCurrentIndex(currentIndex + 1);
+      setSelectedOption(null);
+      setHasSubmittedAnswer(false);
+      return;
+    }
+
+    // Grade quiz in code
+    const quizzedScores = new Map<
+      string,
+      { correct: number; total: number }
+    >();
+
+    questions.forEach((q, idx) => {
+      const key = q.skill.trim().toLowerCase();
+      const entry = quizzedScores.get(key) ?? { correct: 0, total: 0 };
+      entry.total += 1;
+      if (updatedAnswers[idx] === q.answer_index) {
+        entry.correct += 1;
+      }
+      quizzedScores.set(key, entry);
+    });
+
+    const top3Keys = new Set(
+      claimedSkills.slice(0, 3).map((s) => s.name.trim().toLowerCase())
+    );
+
+    const finalRecords: SkillLevelRecord[] = claimedSkills.map((skill) => {
+      const key = skill.name.trim().toLowerCase();
+      const score = quizzedScores.get(key);
+
+      if (top3Keys.has(key) && score) {
+        // 0 correct = 1, 1 correct = 2, 2 correct = 3
+        const verifiedLevel =
+          score.correct >= 2 ? 3 : score.correct === 1 ? 2 : 1;
+        return {
+          name: skill.name,
+          claimed_level: skill.claimed_level,
+          verified_level: verifiedLevel,
+          sources: skill.sources,
+          evidence: skill.evidence,
+          verified: true,
+          statusLabel: "Verified",
+          correctCount: score.correct,
+          totalQuestions: score.total,
+        };
+      }
+
+      return {
+        name: skill.name,
+        claimed_level: skill.claimed_level,
+        verified_level: Math.min(skill.claimed_level, 2),
+        sources: skill.sources,
+        evidence: skill.evidence,
+        verified: false,
+        statusLabel: "Claimed, not verified",
+      };
+    });
+
+    const profile = buildProfileObject();
+    localStorage.setItem(STORAGE_PROFILE_KEY, JSON.stringify(profile));
+    localStorage.setItem(STORAGE_SKILLS_KEY, JSON.stringify(finalRecords));
+    localStorage.setItem(STORAGE_OTHER_SKILLS_KEY, JSON.stringify(otherSkills));
+
+    setSkillLevels(finalRecords);
+    onProfileSaved(true);
+    setStep("summary");
+  }
+
+  const currentQuestion = questions[currentIndex];
+  const quizProgress =
+    questions.length > 0 ? ((currentIndex + 1) / questions.length) * 100 : 0;
+
+  return (
+    <div className="max-w-3xl mx-auto space-y-6">
+      <div className="flex flex-col sm:flex-row sm:items-center sm:justify-between gap-2">
+        <div>
+          <h2 className="text-2xl font-semibold tracking-tight text-foreground">
+            Onboarding & Proof of Skill
+          </h2>
+          <p className="text-sm text-muted-foreground">
+            Build your skill profile and verify your top skills with a quick
+            diagnostic quiz.
+          </p>
+        </div>
+        <Badge
+          variant="secondary"
+          className="w-fit bg-indigo-50 text-indigo-700 border-indigo-200"
+        >
+          {step === "form" && "Step 1 of 4: Profile"}
+          {step === "claimed" && "Step 2 of 4: Claimed Skills"}
+          {step === "quiz" && "Step 3 of 4: Diagnostic Quiz"}
+          {step === "summary" && "Step 4 of 4: Verified Summary"}
+        </Badge>
+      </div>
+
+      {errorMessage && (
+        <div className="flex items-start gap-3 rounded-lg border border-red-200 bg-red-50 p-4 text-sm text-red-800">
+          <AlertCircle className="h-5 w-5 shrink-0 text-red-600 mt-0.5" />
+          <div className="space-y-1">
+            <p className="font-medium">Something went wrong</p>
+            <p>{errorMessage}</p>
+          </div>
+        </div>
+      )}
+
+      {step === "form" && (
+        <Card className="border-border bg-white shadow-xs">
+          <CardHeader>
+            <CardTitle>Your Profile</CardTitle>
+            <CardDescription>
+              Tell us about your background, target role, and experience so we
+              can extract and verify your skills.
+            </CardDescription>
+          </CardHeader>
+          <form onSubmit={handleAnalyzeProfile}>
+            <CardContent className="space-y-5">
+              <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
+                <div className="space-y-2">
+                  <Label htmlFor="name">Full Name *</Label>
+                  <Input
+                    id="name"
+                    placeholder="e.g. Ananya Sharma"
+                    value={name}
+                    onChange={(e) => setName(e.target.value)}
+                    required
+                  />
+                </div>
+                <div className="space-y-2">
+                  <Label htmlFor="education">Education *</Label>
+                  <Input
+                    id="education"
+                    placeholder="e.g. B.Tech Computer Science"
+                    value={education}
+                    onChange={(e) => setEducation(e.target.value)}
+                    required
+                  />
+                </div>
+              </div>
+
+              <div className="grid grid-cols-1 sm:grid-cols-3 gap-4">
+                <div className="space-y-2">
+                  <Label htmlFor="year">Year / Graduation *</Label>
+                  <Input
+                    id="year"
+                    placeholder="e.g. 3rd Year"
+                    value={year}
+                    onChange={(e) => setYear(e.target.value)}
+                    required
+                  />
+                </div>
+
+                <div className="space-y-2">
+                  <Label>Experience Level</Label>
+                  <Select
+                    value={experienceLevel}
+                    onValueChange={(val) => {
+                      if (val) setExperienceLevel(val as ExperienceLevel);
+                    }}
+                  >
+                    <SelectTrigger className="w-full">
+                      <SelectValue placeholder="Select level" />
+                    </SelectTrigger>
+                    <SelectContent>
+                      {EXPERIENCE_LEVELS.map((lvl) => (
+                        <SelectItem key={lvl} value={lvl}>
+                          {lvl}
+                        </SelectItem>
+                      ))}
+                    </SelectContent>
+                  </Select>
+                </div>
+
+                <div className="space-y-2">
+                  <Label>Target Role</Label>
+                  <Select
+                    value={targetRole}
+                    onValueChange={(val) => {
+                      if (val) setTargetRole(val);
+                    }}
+                  >
+                    <SelectTrigger className="w-full">
+                      <SelectValue placeholder="Select role" />
+                    </SelectTrigger>
+                    <SelectContent>
+                      {roles.map((r) => (
+                        <SelectItem key={r} value={r}>
+                          {r}
+                        </SelectItem>
+                      ))}
+                      <SelectItem value="Not sure">Not sure</SelectItem>
+                    </SelectContent>
+                  </Select>
+                </div>
+              </div>
+
+              <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
+                <div className="space-y-2">
+                  <Label htmlFor="hoursPerWeek">Hours per Week</Label>
+                  <Input
+                    id="hoursPerWeek"
+                    type="number"
+                    min={1}
+                    max={80}
+                    value={hoursPerWeek}
+                    onChange={(e) => setHoursPerWeek(e.target.value)}
+                  />
+                </div>
+                <div className="space-y-2">
+                  <Label htmlFor="targetWeeks">Target Weeks</Label>
+                  <Input
+                    id="targetWeeks"
+                    type="number"
+                    min={1}
+                    max={104}
+                    value={targetWeeks}
+                    onChange={(e) => setTargetWeeks(e.target.value)}
+                  />
+                </div>
+              </div>
+
+              <div className="space-y-2">
+                <Label htmlFor="interests">Interests (comma separated)</Label>
+                <Input
+                  id="interests"
+                  placeholder="e.g. Web Apps, AI Agents, Cloud Infrastructure"
+                  value={interestsInput}
+                  onChange={(e) => setInterestsInput(e.target.value)}
+                />
+              </div>
+
+              <div className="space-y-2">
+                <Label htmlFor="skills">
+                  Current Skills (comma separated)
+                </Label>
+                <Input
+                  id="skills"
+                  placeholder="e.g. Python, JavaScript, React, SQL, Git"
+                  value={skillsInput}
+                  onChange={(e) => setSkillsInput(e.target.value)}
+                />
+              </div>
+
+              <div className="space-y-2">
+                <Label htmlFor="github">GitHub Username (optional)</Label>
+                <Input
+                  id="github"
+                  placeholder="e.g. octocat"
+                  value={githubUsername}
+                  onChange={(e) => setGithubUsername(e.target.value)}
+                />
+              </div>
+
+              <div className="space-y-2">
+                <Label htmlFor="resume">Resume Text (optional)</Label>
+                <Textarea
+                  id="resume"
+                  rows={5}
+                  placeholder="Paste your resume summary, projects, or coursework here..."
+                  value={resumeText}
+                  onChange={(e) => setResumeText(e.target.value)}
+                />
+              </div>
+            </CardContent>
+
+            <CardFooter className="flex justify-end border-t border-border pt-4">
+              <Button
+                type="submit"
+                disabled={isAnalyzing}
+                className="bg-indigo-600 hover:bg-indigo-700 text-white"
+              >
+                {isAnalyzing ? (
+                  <>
+                    <Loader2 className="mr-2 h-4 w-4 animate-spin" />
+                    Analyzing Skills & GitHub...
+                  </>
+                ) : (
+                  <>
+                    <Sparkles className="mr-2 h-4 w-4" />
+                    Extract Claimed Skills
+                  </>
+                )}
+              </Button>
+            </CardFooter>
+          </form>
+        </Card>
+      )}
+
+      {step === "claimed" && (
+        <div className="space-y-5">
+          {githubData && (
+            <Card className="border-border bg-white shadow-xs">
+              <CardHeader className="pb-3">
+                <CardTitle className="text-base flex items-center gap-2">
+                  <GitBranch className="h-4 w-4 text-indigo-600" />
+                  GitHub Language Breakdown (@{githubData.username})
+                </CardTitle>
+                <CardDescription>
+                  Analyzed {githubData.repoCount} public repositories.
+                </CardDescription>
+              </CardHeader>
+              <CardContent>
+                {githubData.languages.length === 0 ? (
+                  <p className="text-sm text-muted-foreground">
+                    No language bytes found across public repositories.
+                  </p>
+                ) : (
+                  <div className="flex flex-wrap gap-2">
+                    {githubData.languages.map((lang) => (
+                      <Badge
+                        key={lang.language}
+                        variant="secondary"
+                        className="bg-slate-100 text-slate-800"
+                      >
+                        {lang.language}: {lang.share}%
+                        {lang.mappedSkill ? ` → ${lang.mappedSkill}` : ""}
+                      </Badge>
+                    ))}
+                  </div>
+                )}
+              </CardContent>
+            </Card>
+          )}
+
+          <Card className="border-border bg-white shadow-xs">
+            <CardHeader>
+              <CardTitle>Claimed Skills ({claimedSkills.length})</CardTitle>
+              <CardDescription>
+                Merged from your typed skills, resume text, and GitHub. We will
+                verify your top 3 skills with a short 6-question diagnostic
+                quiz.
+              </CardDescription>
+            </CardHeader>
+            <CardContent className="space-y-3">
+              {claimedSkills.length === 0 ? (
+                <p className="text-sm text-muted-foreground">
+                  No benchmark-matched skills were found to quiz. Go back and
+                  add skills from your target domain (e.g. Python, JavaScript,
+                  React, SQL).
+                </p>
+              ) : (
+                claimedSkills.map((skill, idx) => (
+                  <div
+                    key={skill.name}
+                    className="flex flex-col sm:flex-row sm:items-center justify-between gap-3 rounded-lg border border-border p-3.5"
+                  >
+                    <div className="space-y-1">
+                      <div className="flex items-center gap-2 flex-wrap">
+                        <span className="font-medium text-foreground">
+                          {skill.name}
+                        </span>
+                        {idx < 3 && (
+                          <Badge className="bg-indigo-600 text-white text-xs">
+                            Will Quiz
+                          </Badge>
+                        )}
+                        {skill.sources.map((src) => (
+                          <Badge
+                            key={src}
+                            variant="outline"
+                            className="text-xs capitalize"
+                          >
+                            {src === "resume" && (
+                              <FileText className="mr-1 h-3 w-3" />
+                            )}
+                            {src === "GitHub" && (
+                              <GitBranch className="mr-1 h-3 w-3" />
+                            )}
+                            {src}
+                          </Badge>
+                        ))}
+                      </div>
+                      <p className="text-xs text-muted-foreground">
+                        Evidence: {skill.evidence}
+                      </p>
+                    </div>
+                    <Badge
+                      variant="secondary"
+                      className="w-fit shrink-0 bg-indigo-50 text-indigo-700"
+                    >
+                      Claimed: {skill.claimed_level}/4 (
+                      {LEVEL_LABELS[skill.claimed_level]})
+                    </Badge>
+                  </div>
+                ))
+              )}
+
+              {otherSkills.length > 0 && (
+                <div className="pt-3 border-t border-border space-y-2">
+                  <p className="text-xs font-medium uppercase tracking-wide text-muted-foreground">
+                    Other skills (not used in role matching)
+                  </p>
+                  <div className="flex flex-wrap gap-2">
+                    {otherSkills.map((skill) => (
+                      <Badge
+                        key={skill.name}
+                        variant="outline"
+                        className="text-xs bg-slate-50 text-slate-700"
+                        title={skill.evidence}
+                      >
+                        {skill.name} (Lvl {skill.claimed_level})
+                      </Badge>
+                    ))}
+                  </div>
+                </div>
+              )}
+            </CardContent>
+            <CardFooter className="flex flex-wrap justify-between gap-3 border-t border-border pt-4">
+              <Button
+                type="button"
+                variant="outline"
+                onClick={() => setStep("form")}
+                disabled={isGeneratingQuiz}
+              >
+                Back to Profile
+              </Button>
+              <Button
+                type="button"
+                onClick={handleStartQuiz}
+                disabled={isGeneratingQuiz || claimedSkills.length === 0}
+                className="bg-indigo-600 hover:bg-indigo-700 text-white"
+              >
+                {isGeneratingQuiz ? (
+                  <>
+                    <Loader2 className="mr-2 h-4 w-4 animate-spin" />
+                    Generating Diagnostic Quiz...
+                  </>
+                ) : (
+                  <>
+                    Start Diagnostic Quiz
+                    <ArrowRight className="ml-2 h-4 w-4" />
+                  </>
+                )}
+              </Button>
+            </CardFooter>
+          </Card>
+        </div>
+      )}
+
+      {step === "quiz" && currentQuestion && (
+        <Card className="border-border bg-white shadow-xs">
+          <CardHeader className="space-y-3">
+            <div className="flex items-center justify-between gap-2">
+              <div className="flex items-center gap-2">
+                <Badge className="bg-indigo-600 text-white">
+                  {currentQuestion.skill}
+                </Badge>
+                <Badge variant="outline" className="capitalize">
+                  {currentQuestion.level}
+                </Badge>
+              </div>
+              <span className="text-xs font-medium text-muted-foreground">
+                Question {currentIndex + 1} of {questions.length}
+              </span>
+            </div>
+            <Progress value={quizProgress} className="w-full" />
+            <CardTitle className="text-lg leading-snug pt-1">
+              {currentQuestion.question}
+            </CardTitle>
+          </CardHeader>
+
+          <CardContent className="space-y-3">
+            {currentQuestion.options.map((option, idx) => {
+              const isSelected = selectedOption === idx;
+              const isCorrect = idx === currentQuestion.answer_index;
+
+              let optionStyle =
+                "border-border hover:border-indigo-300 hover:bg-indigo-50/40";
+              if (hasSubmittedAnswer) {
+                if (isCorrect) {
+                  optionStyle =
+                    "border-emerald-500 bg-emerald-50 text-emerald-900";
+                } else if (isSelected && !isCorrect) {
+                  optionStyle = "border-red-400 bg-red-50 text-red-900";
+                } else {
+                  optionStyle = "border-border opacity-60";
+                }
+              } else if (isSelected) {
+                optionStyle =
+                  "border-indigo-600 bg-indigo-50 text-indigo-950 ring-1 ring-indigo-600";
+              }
+
+              return (
+                <button
+                  key={idx}
+                  type="button"
+                  disabled={hasSubmittedAnswer}
+                  onClick={() => setSelectedOption(idx)}
+                  className={`w-full text-left rounded-lg border p-3.5 text-sm transition-colors cursor-pointer disabled:cursor-default ${optionStyle}`}
+                >
+                  <span className="font-semibold mr-2">
+                    {String.fromCharCode(65 + idx)}.
+                  </span>
+                  {option}
+                </button>
+              );
+            })}
+
+            {hasSubmittedAnswer && (
+              <div
+                className={`mt-4 rounded-lg border p-3.5 text-sm ${
+                  selectedOption === currentQuestion.answer_index
+                    ? "border-emerald-200 bg-emerald-50 text-emerald-900"
+                    : "border-amber-200 bg-amber-50 text-amber-900"
+                }`}
+              >
+                <p className="font-medium mb-1">
+                  {selectedOption === currentQuestion.answer_index
+                    ? "Correct!"
+                    : "Not quite."}
+                </p>
+                <p>{currentQuestion.explanation}</p>
+              </div>
+            )}
+          </CardContent>
+
+          <CardFooter className="flex justify-end border-t border-border pt-4">
+            {!hasSubmittedAnswer ? (
+              <Button
+                type="button"
+                disabled={selectedOption === null}
+                onClick={handleCheckAnswer}
+                className="bg-indigo-600 hover:bg-indigo-700 text-white"
+              >
+                Submit Answer
+              </Button>
+            ) : (
+              <Button
+                type="button"
+                onClick={handleNextQuestion}
+                className="bg-indigo-600 hover:bg-indigo-700 text-white"
+              >
+                {currentIndex + 1 < questions.length
+                  ? "Next Question"
+                  : "Finish & Save Results"}
+                <ArrowRight className="ml-2 h-4 w-4" />
+              </Button>
+            )}
+          </CardFooter>
+        </Card>
+      )}
+
+      {step === "summary" && (
+        <Card className="border-border bg-white shadow-xs">
+          <CardHeader>
+            <div className="flex items-center gap-2 text-indigo-600 mb-1">
+              <CheckCircle2 className="h-5 w-5" />
+              <span className="text-sm font-medium">
+                Profile & Skill Levels Saved
+              </span>
+            </div>
+            <CardTitle>Skill Verification Summary</CardTitle>
+            <CardDescription>
+              Quizzed skills reflect your verified diagnostic score. Other
+              skills are capped at level 2 until verified.
+            </CardDescription>
+          </CardHeader>
+
+          <CardContent className="space-y-3">
+            {skillLevels.map((skill) => (
+              <div
+                key={skill.name}
+                className="flex flex-col sm:flex-row sm:items-center justify-between gap-3 rounded-lg border border-border p-3.5"
+              >
+                <div className="space-y-1">
+                  <div className="flex items-center gap-2 flex-wrap">
+                    <span className="font-medium text-foreground">
+                      {skill.name}
+                    </span>
+                    {skill.verified ? (
+                      <Badge className="bg-emerald-50 text-emerald-700 border border-emerald-200">
+                        <ShieldCheck className="mr-1 h-3.5 w-3.5" />
+                        Verified ({skill.correctCount}/{skill.totalQuestions})
+                      </Badge>
+                    ) : (
+                      <Badge
+                        variant="secondary"
+                        className="bg-amber-50 text-amber-800 border border-amber-200"
+                      >
+                        <ShieldAlert className="mr-1 h-3.5 w-3.5" />
+                        Claimed, not verified
+                      </Badge>
+                    )}
+                    {skill.sources.map((src) => (
+                      <Badge
+                        key={src}
+                        variant="outline"
+                        className="text-xs capitalize"
+                      >
+                        {src}
+                      </Badge>
+                    ))}
+                  </div>
+                  <p className="text-xs text-muted-foreground">
+                    {skill.evidence}
+                  </p>
+                </div>
+
+                <div className="flex items-center gap-2 shrink-0">
+                  <Badge variant="outline">
+                    Claimed: {skill.claimed_level} (
+                    {LEVEL_LABELS[skill.claimed_level]})
+                  </Badge>
+                  <Badge className="bg-indigo-600 text-white">
+                    Verified: {skill.verified_level} (
+                    {LEVEL_LABELS[skill.verified_level]})
+                  </Badge>
+                </div>
+              </div>
+            ))}
+
+            {otherSkills.length > 0 && (
+              <div className="pt-3 border-t border-border space-y-2">
+                <p className="text-xs font-medium uppercase tracking-wide text-muted-foreground">
+                  Other skills (not used in role matching)
+                </p>
+                <div className="flex flex-wrap gap-2">
+                  {otherSkills.map((skill) => (
+                    <Badge
+                      key={skill.name}
+                      variant="outline"
+                      className="text-xs bg-slate-50 text-slate-700"
+                      title={skill.evidence}
+                    >
+                      {skill.name} (Lvl {skill.claimed_level})
+                    </Badge>
+                  ))}
+                </div>
+              </div>
+            )}
+          </CardContent>
+
+          <CardFooter className="flex flex-wrap justify-between gap-3 border-t border-border pt-4">
+            <Button
+              type="button"
+              variant="outline"
+              onClick={() => setStep("form")}
+            >
+              <RotateCcw className="mr-2 h-4 w-4" />
+              Edit Profile
+            </Button>
+            <Button
+              type="button"
+              onClick={onContinueToCareerMatch}
+              className="bg-indigo-600 hover:bg-indigo-700 text-white"
+            >
+              Continue to Career Match
+              <ArrowRight className="ml-2 h-4 w-4" />
+            </Button>
+          </CardFooter>
+        </Card>
+      )}
+    </div>
+  );
+}

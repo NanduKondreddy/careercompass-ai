@@ -1,0 +1,81 @@
+export type ExperienceLevel = "Beginner" | "Intermediate" | "Advanced";
+
+export type SkillSource = "resume" | "GitHub" | "typed";
+
+export interface UserProfile {
+  name: string;
+  education: string;
+  year: string;
+  interests: string[];
+  currentSkills: string[];
+  experienceLevel: ExperienceLevel;
+  targetRole: string;
+  hoursPerWeek: number;
+  targetWeeks: number;
+  resumeText: string;
+  githubUsername: string;
+}
+
+export interface ClaimedSkill {
+  name: string;
+  claimed_level: number;
+  evidence: string;
+  sources: SkillSource[];
+  isBenchmark: boolean;
+}
+
+export interface GitHubLanguageShare {
+  language: string;
+  bytes: number;
+  share: number;
+  mappedSkill: string | null;
+}
+
+export interface GitHubAnalysisResult {
+  username: string;
+  repoCount: number;
+  languages: GitHubLanguageShare[];
+  mappedSkills: Array<{
+    name: string;
+    claimed_level: number;
+    evidence: string;
+  }>;
+}
+
+export interface DiagnosticQuestion {
+  skill: string;
+  level: "beginner" | "intermediate";
+  question: string;
+  options: string[];
+  answer_index: number;
+  explanation: string;
+}
+
+export interface SkillLevelRecord {
+  name: string;
+  claimed_level: number;
+  verified_level: number;
+  sources: SkillSource[];
+  evidence: string;
+  verified: boolean;
+  statusLabel: "Verified" | "Claimed, not verified";
+  correctCount?: number;
+  totalQuestions?: number;
+  isBenchmark?: boolean;
+}
+
+export interface BenchmarkSkill {
+  name: string;
+  weight: number;
+  required: number;
+}
+
+export interface BenchmarkRole {
+  role: string;
+  skills: BenchmarkSkill[];
+}
+
+export interface BenchmarksData {
+  levels: Record<string, string>;
+  roles: BenchmarkRole[];
+}
