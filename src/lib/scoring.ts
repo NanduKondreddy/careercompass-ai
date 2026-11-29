@@ -1,6 +1,7 @@
 import { benchmarks } from "@/lib/benchmarks";
 import type {
   BenchmarkRole,
+  ExtractedJobSkill,
   RoleMatchResult,
   RoleSkillGap,
   SkillLevelRecord,
@@ -164,5 +165,120 @@ export function calculateJobReadyEstimate(
     weeksNeeded,
     jobReadyDateIso: readyDate.toISOString(),
     jobReadyDateLabel: formatJobReadyDate(readyDate),
+  };
+}
+
+export interface JobMissingSkill {
+  name: string;
+  weight: number;
+  required: number;
+  current: number;
+  must_have: boolean;
+  gapScore: number;
+  roadmapStatus: "unfinished" | "finished" | "none";
+  roadmapLabel: string;
+}
+
+export interface JobMatchScoreResult {
+  matchPct: number;
+  gapHours: number;
+  weeksAway: number;
+  youHave: Array<{ name: string; current: number; required: number }>;
+  notInBenchmarks: string[];
+  missing: JobMissingSkill[];
+  coveredMissingCount: number;
+}
+
+export function scoreJobMatch(
+  skills: ExtractedJobSkill[],
+  skillLevels: SkillLevelRecord[],
+  hoursPerWeek: number,
+  roadmap: StoredRoadmap | null
+): JobMatchScoreResult {
+  const skillMap = new Map<string, number>();
+  for (const record of skillLevels) {
+    skillMap.set(record.name.trim().toLowerCase(), record.verified_level);
+  }
+
+  const benchmarkSkills = skills.filter((s) => s.in_list);
+  const notInBenchmarks = skills.filter((s) => !s.in_list).map((s) => s.name);
+
+  let weightedSum = 0;
+  let totalWeight = 0;
+  let gapHours = 0;
+  const youHave: Array<{ name: string; current: number; required: number }> =
+    [];
+  const missing: JobMissingSkill[] = [];
+
+  for (const req of benchmarkSkills) {
+    const w = req.must_have ? 2 : 1;
+    const r = req.required_level;
+    const v = skillMap.get(req.name.trim().toLowerCase()) ?? 0;
+
+    totalWeight += w;
+    weightedSum += (w * Math.min(v, r)) / r;
+
+    if (v >= r) {
+      youHave.push({ name: req.name, current: v, required: r });
+    } else {
+      const deficit = r - v;
+      const extraHours = deficit * 6;
+      gapHours += extraHours;
+
+      // Check roadmap coverage
+      const key = req.name.trim().toLowerCase();
+      const unfinishedWeek = roadmap?.weeks.find(
+        (wk) =>
+          wk.milestoneStatus !== "passed" &&
+          wk.skills.some((sk) => sk.trim().toLowerCase() === key)
+      );
+      const finishedWeek = roadmap?.weeks.find(
+        (wk) =>
+          wk.milestoneStatus === "passed" &&
+          wk.skills.some((sk) => sk.trim().toLowerCase() === key)
+      );
+
+      let roadmapStatus: JobMissingSkill["roadmapStatus"] = "none";
+      let roadmapLabel = `Not in your plan, about ${extraHours} extra hours`;
+
+      if (unfinishedWeek) {
+        roadmapStatus = "unfinished";
+        roadmapLabel = `Covered in Week ${unfinishedWeek.week} of your roadmap`;
+      } else if (finishedWeek) {
+        roadmapStatus = "finished";
+        roadmapLabel = `Practised in Week ${finishedWeek.week}, retake the quiz to level up`;
+      }
+
+      missing.push({
+        name: req.name,
+        weight: w,
+        required: r,
+        current: v,
+        must_have: req.must_have,
+        gapScore: w * deficit,
+        roadmapStatus,
+        roadmapLabel,
+      });
+    }
+  }
+
+  missing.sort((a, b) => b.gapScore - a.gapScore);
+
+  const matchPct =
+    totalWeight > 0 ? Math.round((100 * weightedSum) / totalWeight) : 0;
+  const weeksAway =
+    gapHours === 0 ? 0 : Math.ceil(gapHours / Math.max(1, hoursPerWeek));
+  const coveredMissingCount = missing.filter(
+    (m) => m.roadmapStatus !== "none"
+  ).length;
+
+  return {
+    matchPct,
+    gapHours,
+    weeksAway,
+    youHave,
+    notInBenchmarks,
+    missing,
+    coveredMissingCount,
   };
 }

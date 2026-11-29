@@ -40,6 +40,7 @@ import {
 import { Badge } from "@/components/ui/badge";
 import { Progress } from "@/components/ui/progress";
 import { AiLoadingCard } from "@/components/AiLoadingCard";
+import { JobReadinessRadar } from "@/components/JobReadinessRadar";
 import {
   STORAGE_PROFILE_KEY,
   STORAGE_SKILLS_KEY,
@@ -102,6 +103,7 @@ export function CareerMatchView({
   const [milestonesDone, setMilestonesDone] = useState(0);
   const [quizzesPassed, setQuizzesPassed] = useState(0);
   const [remedialHours, setRemedialHours] = useState(0);
+  const [savedRoadmap, setSavedRoadmap] = useState<StoredRoadmap | null>(null);
   const [whatIfHours, setWhatIfHours] = useState(10);
   const [paceSavedPrompt, setPaceSavedPrompt] = useState(false);
   const [scoreBreakdownRole, setScoreBreakdownRole] =
@@ -142,6 +144,7 @@ export function CareerMatchView({
         }
         if (rawRoadmap) {
           const parsedRoadmap = JSON.parse(rawRoadmap) as StoredRoadmap;
+          setSavedRoadmap(parsedRoadmap);
           const passedCount = countMilestonesDone(parsedRoadmap);
           setMilestonesDone(passedCount);
           setQuizzesPassed(passedCount);
@@ -803,6 +806,12 @@ export function CareerMatchView({
           })}
         </div>
       </section>
+
+      <JobReadinessRadar
+        skillLevels={skillLevels}
+        hoursPerWeek={profile.hoursPerWeek}
+        roadmap={savedRoadmap}
+      />
 
       {/* Skill Gap Section for Target Role */}
       {activeRoleResult && (

@@ -205,3 +205,17 @@ export interface StoredProjectsData {
   projects: ProjectIdea[];
   prds: Record<string, ProjectPrd>;
 }
+
+export interface ExtractedJobSkill {
+  name: string;
+  in_list: boolean;
+  required_level: 2 | 3 | 4;
+  must_have: boolean;
+}
+
+export interface SavedJobCheck {
+  id: string;
+  job_title: string;
+  skills: ExtractedJobSkill[];
+  createdAt: string;
+}
