@@ -6,7 +6,7 @@ An AI-powered career development platform that takes a student from career confu
 
 ## Demo Video
 
-**Watch the working demo:** [Google Drive video link](PASTE_GOOGLE_DRIVE_LINK_HERE)
+**Watch the working demo:** [Google Drive video link](https://drive.google.com/file/d/1bmxsGyZCYRmzZeTeQEMVeJ9dfHHKh060/view?usp=drivesdk)
 
 ## Live App
 
