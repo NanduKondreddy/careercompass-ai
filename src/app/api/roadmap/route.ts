@@ -3,6 +3,7 @@ import { Type, type Schema } from "@google/genai";
 import { z } from "zod";
 import { benchmarks } from "@/lib/benchmarks";
 import { generateStructuredJson, getAiErrorDetails } from "@/lib/gemini";
+import { languagePromptInstruction } from "@/lib/language";
 import { normalizeWeekHours } from "@/lib/roadmap";
 import type { RoadmapWeek } from "@/types/career";
 
@@ -33,6 +34,7 @@ const RequestSchema = z.object({
   metSkills: z.array(z.string()).optional().default([]),
   completedFocuses: z.array(z.string()).optional().default([]),
   useFallbackModel: z.boolean().optional().default(false),
+  language: z.enum(["English", "Hindi", "Telugu"]).optional().default("English"),
 });
 
 const RoadmapResponseSchema = z.object({
@@ -114,6 +116,7 @@ export async function POST(request: Request) {
       metSkills,
       completedFocuses,
       useFallbackModel,
+      language,
     } = parsed.data;
 
     if (targetRole === "Not sure") {
@@ -170,7 +173,7 @@ export async function POST(request: Request) {
       .filter(Boolean)
       .join(" ");
 
-    const prompt = `Create a week-by-week learning roadmap. Target role: ${roleBenchmark.role}. Current verified levels: ${skillLevelsText}. Ranked gaps: ${gapsText}. Hours per week: ${hoursPerWeek}. Weeks: ${targetWeeks}. Return JSON only: {"weeks": [{"week": int, "focus": string, "skills": [string], "tasks": [{"title": string, "hours": number, "resource_hint": string}], "milestone": string}]}. Rules: total task hours each week must not exceed ${hoursPerWeek}. Start with the biggest gaps that other skills depend on. Group weeks into phases like foundations, core skills, applied project. The last week or weeks are an end-to-end portfolio project. Tasks must be concrete actions a student can finish. Only use skill names from this list in the skills field: ${roleSkillNames.join(", ")}.${replanAdditions ? ` ${replanAdditions}` : ""}`;
+    const prompt = `Create a week-by-week learning roadmap. Target role: ${roleBenchmark.role}. Current verified levels: ${skillLevelsText}. Ranked gaps: ${gapsText}. Hours per week: ${hoursPerWeek}. Weeks: ${targetWeeks}. Return JSON only: {"weeks": [{"week": int, "focus": string, "skills": [string], "tasks": [{"title": string, "hours": number, "resource_hint": string}], "milestone": string}]}. Rules: total task hours each week must not exceed ${hoursPerWeek}. Start with the biggest gaps that other skills depend on. Group weeks into phases like foundations, core skills, applied project. The last week or weeks are an end-to-end portfolio project. Tasks must be concrete actions a student can finish. Only use skill names from this list in the skills field: ${roleSkillNames.join(", ")}.${replanAdditions ? ` ${replanAdditions}` : ""} ${languagePromptInstruction(language)}`;
 
     const aiResult = await generateStructuredJson({
       prompt,

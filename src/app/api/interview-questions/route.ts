@@ -2,10 +2,12 @@ import { NextResponse } from "next/server";
 import { Type, type Schema } from "@google/genai";
 import { z } from "zod";
 import { generateStructuredJson, getAiErrorDetails } from "@/lib/gemini";
+import { languagePromptInstruction } from "@/lib/language";
 
 const RequestSchema = z.object({
   role: z.string().trim().min(1),
   milestone: z.string().trim().min(1),
+  language: z.enum(["English", "Hindi", "Telugu"]).optional().default("English"),
 });
 
 const InterviewQuestionsResponseSchema = z.object({
@@ -61,8 +63,8 @@ export async function POST(request: Request) {
       );
     }
 
-    const { role, milestone } = parsed.data;
-    const prompt = `Write interview questions for a ${role} candidate who just finished: ${milestone}. Return JSON only: {"questions": [{"type": "technical"|"behavioral", "topic": string, "question": string, "what_a_good_answer_covers": string}]}. Write 4 technical and 1 behavioral. Tag by topic only. Do not name any company or claim a company asks this.`;
+    const { role, milestone, language } = parsed.data;
+    const prompt = `Write interview questions for a ${role} candidate who just finished: ${milestone}. Return JSON only: {"questions": [{"type": "technical"|"behavioral", "topic": string, "question": string, "what_a_good_answer_covers": string}]}. Write 4 technical and 1 behavioral. Tag by topic only. Do not name any company or claim a company asks this. ${languagePromptInstruction(language)}`;
 
     const result = await generateStructuredJson({
       prompt,

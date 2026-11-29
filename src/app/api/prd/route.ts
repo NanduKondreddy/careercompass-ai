@@ -3,6 +3,7 @@ import { Type, type Schema } from "@google/genai";
 import { z } from "zod";
 import { benchmarks } from "@/lib/benchmarks";
 import { generateStructuredJson, getAiErrorDetails } from "@/lib/gemini";
+import { languagePromptInstruction } from "@/lib/language";
 
 const RequestSchema = z.object({
   title: z.string().trim().min(1),
@@ -12,6 +13,7 @@ const RequestSchema = z.object({
     .enum(["Beginner", "Intermediate", "Advanced"])
     .default("Beginner"),
   targetRole: z.string().trim().min(1),
+  language: z.enum(["English", "Hindi", "Telugu"]).optional().default("English"),
 });
 
 const PrdResponseSchema = z.object({
@@ -125,8 +127,14 @@ export async function POST(request: Request) {
       );
     }
 
-    const { title, problem, estimatedHours, experienceLevel, targetRole } =
-      parsed.data;
+    const {
+      title,
+      problem,
+      estimatedHours,
+      experienceLevel,
+      targetRole,
+      language,
+    } = parsed.data;
 
     const roleBenchmark = benchmarks.roles.find(
       (r) => r.role.toLowerCase() === targetRole.toLowerCase()
@@ -143,7 +151,7 @@ export async function POST(request: Request) {
         ? ` skills_proven must only use names from this list: ${roleSkillNames.join(", ")}.`
         : "";
 
-    const prompt = `Write a PRD for this portfolio project: ${title} — ${problem}, for a ${experienceLevel} student targeting ${targetRole}. Return JSON only: {"summary": string, "user_stories": [string], "db_schema": [{"table": string, "columns": [{"name": string, "type": string, "note": string}]}], "api_endpoints": [{"method": string, "path": string, "purpose": string}], "edge_cases": [string], "milestones": [string], "skills_proven": [string]}. Keep it buildable by one student in ${estimatedHours} hours. 5 to 8 user stories, 2 to 4 tables, 5 to 8 endpoints, 5 edge cases, 4 milestones.${skillsConstraint}`;
+    const prompt = `Write a PRD for this portfolio project: ${title} — ${problem}, for a ${experienceLevel} student targeting ${targetRole}. Return JSON only: {"summary": string, "user_stories": [string], "db_schema": [{"table": string, "columns": [{"name": string, "type": string, "note": string}]}], "api_endpoints": [{"method": string, "path": string, "purpose": string}], "edge_cases": [string], "milestones": [string], "skills_proven": [string]}. Keep it buildable by one student in ${estimatedHours} hours. 5 to 8 user stories, 2 to 4 tables, 5 to 8 endpoints, 5 edge cases, 4 milestones.${skillsConstraint} ${languagePromptInstruction(language)}`;
 
     const result = await generateStructuredJson({
       prompt,

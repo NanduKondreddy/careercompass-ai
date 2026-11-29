@@ -144,6 +144,7 @@ export function calculateJobReadyEstimate(
   gaps: RoleSkillGap[],
   hoursPerWeek: number,
   remedialHours = 0,
+  missedWeeks = 0,
   baseDate: Date = new Date()
 ): JobReadyEstimate {
   const gapHours = gaps.reduce((sum, gap) => {
@@ -156,8 +157,10 @@ export function calculateJobReadyEstimate(
     Math.round((gapHours + remedialHours) * 10) / 10
   );
   const safeHours = Math.max(1, hoursPerWeek);
-  const weeksNeeded =
+  const baseWeeksNeeded =
     remainingHours === 0 ? 0 : Math.ceil(remainingHours / safeHours);
+  const weeksNeeded =
+    remainingHours === 0 ? 0 : baseWeeksNeeded + Math.max(0, missedWeeks);
   const readyDate = new Date(baseDate.getTime() + weeksNeeded * 7 * 86400000);
 
   return {

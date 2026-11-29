@@ -13,6 +13,7 @@ import {
 import { Button } from "@/components/ui/button";
 import { Badge } from "@/components/ui/badge";
 import { Textarea } from "@/components/ui/textarea";
+import type { GuidanceLanguage } from "@/lib/language";
 import type {
   InterviewPracticeAttempt,
   InterviewQuestion,
@@ -46,6 +47,7 @@ function getSpeechRecognitionConstructor(): SpeechRecognitionConstructor | null 
 
 interface InterviewPracticeBoxProps {
   question: InterviewQuestion;
+  language: GuidanceLanguage;
   onSaveAttempt: (attempt: InterviewPracticeAttempt) => void;
 }
 
@@ -64,6 +66,7 @@ function getScoreBadgeClass(score: number): string {
 
 export function InterviewPracticeBox({
   question,
+  language,
   onSaveAttempt,
 }: InterviewPracticeBoxProps) {
   const [isOpen, setIsOpen] = useState(false);
@@ -167,6 +170,7 @@ export function InterviewPracticeBox({
           question: question.question,
           what_a_good_answer_covers: question.what_a_good_answer_covers,
           answer: trimmed,
+          language,
         }),
       });
 

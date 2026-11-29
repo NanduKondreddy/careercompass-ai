@@ -2,6 +2,7 @@ import { NextResponse } from "next/server";
 import { Type, type Schema } from "@google/genai";
 import { z } from "zod";
 import { generateStructuredJson, getAiErrorDetails } from "@/lib/gemini";
+import { languagePromptInstruction } from "@/lib/language";
 
 const RequestSchema = z.object({
   education: z.string().default(""),
@@ -24,6 +25,7 @@ const RequestSchema = z.object({
     )
     .min(1)
     .max(3),
+  language: z.enum(["English", "Hindi", "Telugu"]).optional().default("English"),
 });
 
 const CareerReasonsResponseSchema = z.object({
@@ -71,7 +73,7 @@ export async function POST(request: Request) {
       );
     }
 
-    const { education, interests, skillLevels, topRoles } = parsed.data;
+    const { education, interests, skillLevels, topRoles, language } = parsed.data;
     const interestsText =
       interests.length > 0 ? interests.join(", ") : "None specified";
     const skillsText =
@@ -87,7 +89,7 @@ export async function POST(request: Request) {
       .map((r) => `${r.role} (${r.matchPct}%)`)
       .join(", ");
 
-    const prompt = `A student is not sure which tech career to pick. Profile: ${education || "Student"}, interests: ${interestsText}, verified skills: ${skillsText}. Top roles by match score (already computed): ${topRolesText}. For each role, return JSON only: {"roles": [{"role": string, "why_it_fits": string, "first_step": string, "starter_project": string}]}. Base each reason on the student's interests and skills. Do not change or invent match scores. Starter projects must not be to-do apps, calculators or tutorial clones; suggest something with a real user problem.`;
+    const prompt = `A student is not sure which tech career to pick. Profile: ${education || "Student"}, interests: ${interestsText}, verified skills: ${skillsText}. Top roles by match score (already computed): ${topRolesText}. For each role, return JSON only: {"roles": [{"role": string, "why_it_fits": string, "first_step": string, "starter_project": string}]}. Base each reason on the student's interests and skills. Do not change or invent match scores. Starter projects must not be to-do apps, calculators or tutorial clones; suggest something with a real user problem. ${languagePromptInstruction(language)}`;
 
     const result = await generateStructuredJson({
       prompt,

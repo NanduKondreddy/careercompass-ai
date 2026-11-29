@@ -48,6 +48,7 @@ import {
   calculateJobReadyEstimate,
   getUntickedRemedialHours,
 } from "@/lib/scoring";
+import type { GuidanceLanguage } from "@/lib/language";
 import type {
   ProjectIdea,
   ProjectPrd,
@@ -62,6 +63,7 @@ import type {
 export const STORAGE_PROJECTS_KEY = "careercompass_projects";
 
 interface ProjectsViewProps {
+  language: GuidanceLanguage;
   onGoToCareerMatch: () => void;
   onProgressChange?: () => void;
 }
@@ -136,6 +138,7 @@ function formatPrdAsMarkdown(project: ProjectIdea, prd: ProjectPrd): string {
 }
 
 export function ProjectsView({
+  language,
   onGoToCareerMatch,
   onProgressChange,
 }: ProjectsViewProps) {
@@ -234,6 +237,7 @@ export function ProjectsView({
               current: g.current,
               required: g.required,
             })),
+            language,
           }),
         });
 
@@ -260,7 +264,7 @@ export function ProjectsView({
         setIsLoadingIdeas(false);
       }
     },
-    [skillLevels]
+    [skillLevels, language]
   );
 
   useEffect(() => {
@@ -307,6 +311,7 @@ export function ProjectsView({
           estimatedHours: project.estimated_hours,
           experienceLevel: profile.experienceLevel,
           targetRole: profile.targetRole,
+          language,
         }),
       });
 

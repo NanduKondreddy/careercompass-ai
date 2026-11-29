@@ -2,11 +2,13 @@ import { NextResponse } from "next/server";
 import { Type, type Schema } from "@google/genai";
 import { z } from "zod";
 import { generateStructuredJson, getAiErrorDetails } from "@/lib/gemini";
+import { languagePromptInstruction } from "@/lib/language";
 
 const RequestSchema = z.object({
   milestone: z.string().trim().min(1),
   missedConcepts: z.array(z.string()).min(1),
   spareHours: z.number().min(2).max(80),
+  language: z.enum(["English", "Hindi", "Telugu"]).optional().default("English"),
 });
 
 const RemedialResponseSchema = z.object({
@@ -53,10 +55,10 @@ export async function POST(request: Request) {
       );
     }
 
-    const { milestone, missedConcepts, spareHours } = parsed.data;
+    const { milestone, missedConcepts, spareHours, language } = parsed.data;
     const conceptsText = missedConcepts.join(", ");
 
-    const prompt = `The student failed the quiz for milestone ${milestone}. Wrong answers covered these concepts: ${conceptsText}. Return JSON only: {"remedial_tasks": [{"title": string, "hours": number, "concept": string}]}, 2 to 3 small tasks, total hours at most ${spareHours}.`;
+    const prompt = `The student failed the quiz for milestone ${milestone}. Wrong answers covered these concepts: ${conceptsText}. Return JSON only: {"remedial_tasks": [{"title": string, "hours": number, "concept": string}]}, 2 to 3 small tasks, total hours at most ${spareHours}. ${languagePromptInstruction(language)}`;
 
     const result = await generateStructuredJson({
       prompt,

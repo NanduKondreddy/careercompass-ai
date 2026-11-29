@@ -58,6 +58,7 @@ import {
   calculateJobReadyEstimate,
   getUntickedRemedialHours,
 } from "@/lib/scoring";
+import type { GuidanceLanguage } from "@/lib/language";
 import type {
   CareerReason,
   ReadinessHistoryEntry,
@@ -71,6 +72,7 @@ export const STORAGE_CAREER_REASONS_KEY = "careercompass_career_reasons";
 export const STORAGE_READINESS_HISTORY_KEY = "careercompass_readiness_history";
 
 interface CareerMatchViewProps {
+  language: GuidanceLanguage;
   onGoToRoadmap: () => void;
   onGoToRoadmapAndRegenerate?: () => void;
   onProgressChange?: () => void;
@@ -94,6 +96,7 @@ function formatHistoryTime(iso: string): string {
 }
 
 export function CareerMatchView({
+  language,
   onGoToRoadmap,
   onGoToRoadmapAndRegenerate,
   onProgressChange,
@@ -201,7 +204,8 @@ export function CareerMatchView({
           const estimate = calculateJobReadyEstimate(
             activeRoleResult.gaps,
             profile.hoursPerWeek,
-            remedialHours
+            remedialHours,
+            savedRoadmap?.missedWeeks ?? 0
           );
           const nextEntry: ReadinessHistoryEntry = {
             role: activeRoleResult.role,
@@ -224,7 +228,7 @@ export function CareerMatchView({
     return () => {
       cancelled = true;
     };
-  }, [hydrated, profile, activeRoleResult, remedialHours]);
+  }, [hydrated, profile, activeRoleResult, remedialHours, savedRoadmap]);
 
   // Fetch or load cached career reasons when targetRole === "Not sure"
   useEffect(() => {
@@ -279,6 +283,7 @@ export function CareerMatchView({
               verified: s.verified,
             })),
             topRoles: top3,
+            language,
           }),
         });
 
@@ -322,6 +327,62 @@ export function CareerMatchView({
       cancelled = true;
     };
   }, [hydrated, profile, roleResults, skillLevels]);
+
+  const handleRegenerateReasons = useCallback(async () => {
+    if (!profile || roleResults.length === 0) return;
+    const top3 = roleResults
+      .slice(0, 3)
+      .map((r) => ({ role: r.role, matchPct: r.matchPct }));
+    const signature = JSON.stringify({
+      top3,
+      education: profile.education,
+      interests: profile.interests,
+    });
+
+    setIsLoadingReasons(true);
+    setReasonsError(null);
+    try {
+      const res = await fetch("/api/career-reasons", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({
+          education: profile.education ?? "",
+          interests: profile.interests ?? [],
+          skillLevels: skillLevels.map((s) => ({
+            name: s.name,
+            verified_level: s.verified_level,
+            verified: s.verified,
+          })),
+          topRoles: top3,
+          language,
+        }),
+      });
+      const data = await res.json();
+      if (!res.ok) {
+        throw new Error(
+          data.error || "Failed to generate career recommendations."
+        );
+      }
+      const roles = (data.roles || []) as CareerReason[];
+      setCareerReasons(roles);
+      localStorage.setItem(
+        STORAGE_CAREER_REASONS_KEY,
+        JSON.stringify({
+          version: CAREER_REASONS_CACHE_VERSION,
+          signature,
+          roles,
+        } satisfies CachedReasons)
+      );
+    } catch (err) {
+      setReasonsError(
+        err instanceof Error
+          ? err.message
+          : "Could not load career recommendations. Please try again."
+      );
+    } finally {
+      setIsLoadingReasons(false);
+    }
+  }, [profile, roleResults, skillLevels, language]);
 
   const handleSetTargetRole = useCallback(
     (roleName: string) => {
@@ -411,12 +472,14 @@ export function CareerMatchView({
         const currentEstimate = calculateJobReadyEstimate(
           activeRoleResult.gaps,
           profile.hoursPerWeek,
-          remedialHours
+          remedialHours,
+          savedRoadmap?.missedWeeks ?? 0
         );
         const whatIfEstimate = calculateJobReadyEstimate(
           activeRoleResult.gaps,
           whatIfHours,
-          remedialHours
+          remedialHours,
+          savedRoadmap?.missedWeeks ?? 0
         );
         const weeksDiff =
           currentEstimate.weeksNeeded - whatIfEstimate.weeksNeeded;
@@ -706,11 +769,28 @@ export function CareerMatchView({
       {/* Recommended for you (when targetRole === "Not sure") */}
       {profile.targetRole === "Not sure" && (
         <section className="space-y-3">
-          <div className="flex items-center gap-2">
-            <Sparkles className="h-5 w-5 text-indigo-600" />
-            <h3 className="text-lg font-semibold text-foreground">
-              Recommended for you
-            </h3>
+          <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-2">
+            <div className="flex items-center gap-2">
+              <Sparkles className="h-5 w-5 text-indigo-600" />
+              <h3 className="text-lg font-semibold text-foreground">
+                Recommended for you
+              </h3>
+            </div>
+            <div className="flex flex-wrap items-center gap-2">
+              <span className="text-xs text-slate-600">
+                New guidance will be generated in {language}
+              </span>
+              <Button
+                type="button"
+                size="sm"
+                variant="outline"
+                disabled={isLoadingReasons}
+                onClick={handleRegenerateReasons}
+                className="h-7 text-xs bg-white"
+              >
+                Regenerate in {language}
+              </Button>
+            </div>
           </div>
 
           {isLoadingReasons && (

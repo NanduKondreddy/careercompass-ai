@@ -165,6 +165,7 @@ export interface RoadmapWeek {
   milestone: string;
   milestoneStatus: MilestoneStatus;
   scaledDown?: boolean;
+  rescheduled?: boolean;
   replannedNote?: string;
   quizScore?: number;
   attempts: number;
@@ -175,6 +176,7 @@ export interface StoredRoadmap {
   role: string;
   hoursPerWeek: number;
   targetWeeks: number;
+  missedWeeks?: number;
   weeks: RoadmapWeek[];
   createdAt: string;
 }

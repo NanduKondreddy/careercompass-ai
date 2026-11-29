@@ -28,6 +28,11 @@ import {
   getUntickedRemedialHours,
 } from "@/lib/scoring";
 import {
+  getSavedGuidanceLanguage,
+  STORAGE_LANGUAGE_KEY,
+  type GuidanceLanguage,
+} from "@/lib/language";
+import {
   Card,
   CardContent,
   CardDescription,
@@ -89,10 +94,12 @@ function readSidebarProgress(): SidebarProgress {
       if (target) {
         readinessPct = target.matchPct;
         const remedialHours = getUntickedRemedialHours(roadmap);
+        const missedWeeks = roadmap?.missedWeeks ?? 0;
         const estimate = calculateJobReadyEstimate(
           target.gaps,
           profile.hoursPerWeek,
-          remedialHours
+          remedialHours,
+          missedWeeks
         );
         jobReadyLabel =
           estimate.remainingHours === 0
@@ -135,6 +142,16 @@ export default function HomePage() {
   const [hydrated, setHydrated] = useState(false);
   const [resetCounter, setResetCounter] = useState(0);
   const [regenerateRoadmapTrigger, setRegenerateRoadmapTrigger] = useState(0);
+  const [language, setLanguage] = useState<GuidanceLanguage>("English");
+
+  const handleLanguageChange = useCallback((nextLang: GuidanceLanguage) => {
+    setLanguage(nextLang);
+    try {
+      localStorage.setItem(STORAGE_LANGUAGE_KEY, nextLang);
+    } catch {
+      // Ignore storage errors
+    }
+  }, []);
 
   const refreshSidebarProgress = useCallback(() => {
     setSidebarProgress(readSidebarProgress());
@@ -174,6 +191,7 @@ export default function HomePage() {
       jobReadyLabel: null,
     });
     setActiveTab("Profile");
+    setLanguage("English");
     setResetCounter((c) => c + 1);
   }, []);
 
@@ -185,6 +203,7 @@ export default function HomePage() {
         const nextProgress = readSidebarProgress();
         setSidebarProgress(nextProgress);
         setProfileCompleted(nextProgress.profileDone);
+        setLanguage(getSavedGuidanceLanguage());
 
         const savedTab = localStorage.getItem(STORAGE_ACTIVE_TAB_KEY);
         if (isValidTab(savedTab)) {
@@ -259,6 +278,7 @@ export default function HomePage() {
     if (activeTab === "Career Match") {
       return (
         <CareerMatchView
+          language={language}
           onGoToRoadmap={() => handleSelectTab("Roadmap")}
           onGoToRoadmapAndRegenerate={() => {
             setRegenerateRoadmapTrigger((c) => c + 1);
@@ -272,6 +292,7 @@ export default function HomePage() {
     if (activeTab === "Roadmap") {
       return (
         <RoadmapView
+          language={language}
           onGoToCareerMatch={() => handleSelectTab("Career Match")}
           onGoToProjects={() => handleSelectTab("Projects")}
           onProgressChange={refreshSidebarProgress}
@@ -282,6 +303,7 @@ export default function HomePage() {
 
     return (
       <ProjectsView
+        language={language}
         onGoToCareerMatch={() => handleSelectTab("Career Match")}
         onProgressChange={refreshSidebarProgress}
       />
@@ -294,6 +316,8 @@ export default function HomePage() {
         activeTab={activeTab}
         onSelectTab={handleSelectTab}
         progress={sidebarProgress}
+        language={language}
+        onLanguageChange={handleLanguageChange}
         onResetAll={handleResetAll}
       />
 

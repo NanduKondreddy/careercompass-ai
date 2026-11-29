@@ -45,6 +45,7 @@ import {
   calculateJobReadyEstimate,
   getUntickedRemedialHours,
 } from "@/lib/scoring";
+import type { GuidanceLanguage } from "@/lib/language";
 import {
   calculateGapHoursNeeded,
   getBaseWeekHours,
@@ -66,6 +67,7 @@ import type {
 export const STORAGE_ROADMAP_KEY = "careercompass_roadmap";
 
 interface RoadmapViewProps {
+  language: GuidanceLanguage;
   onGoToCareerMatch: () => void;
   onGoToProjects: () => void;
   onProgressChange?: () => void;
@@ -87,6 +89,7 @@ function sleep(ms: number): Promise<void> {
 }
 
 export function RoadmapView({
+  language,
   onGoToCareerMatch,
   onGoToProjects,
   onProgressChange,
@@ -125,6 +128,10 @@ export function RoadmapView({
   );
   const [isReplanning, setIsReplanning] = useState(false);
   const [animatedReadiness, setAnimatedReadiness] = useState<number>(0);
+  const [confirmingMissedWeek, setConfirmingMissedWeek] = useState<
+    number | null
+  >(null);
+  const [rescheduleToast, setRescheduleToast] = useState<string | null>(null);
 
   // Animate readiness count-up over 1 second when celebration appears
   useEffect(() => {
@@ -255,6 +262,7 @@ export function RoadmapView({
             })),
             hoursPerWeek: activeProfile.hoursPerWeek,
             targetWeeks: activeProfile.targetWeeks,
+            language,
           }),
         });
 
@@ -281,7 +289,7 @@ export function RoadmapView({
         setIsGenerating(false);
       }
     },
-    [skillLevels]
+    [skillLevels, language]
   );
 
   // Auto-generate once if hydrated, target role is selected, and no saved roadmap exists
@@ -327,6 +335,43 @@ export function RoadmapView({
       ...prev,
       [weekNum]: !prev[weekNum],
     }));
+  }
+
+  function handleMissWeek(currentWeekNum: number) {
+    if (!roadmap || !profile) return;
+
+    const updatedWeeks = roadmap.weeks.map((w) => {
+      if (w.week >= currentWeekNum && w.milestoneStatus !== "passed") {
+        return {
+          ...w,
+          week: w.week + 1,
+          rescheduled: true,
+        };
+      }
+      return w;
+    });
+
+    const nextMissedWeeks = (roadmap.missedWeeks ?? 0) + 1;
+    const updatedRoadmap: StoredRoadmap = {
+      ...roadmap,
+      targetWeeks: roadmap.targetWeeks + 1,
+      missedWeeks: nextMissedWeeks,
+      weeks: updatedWeeks,
+    };
+
+    saveRoadmap(updatedRoadmap);
+    setConfirmingMissedWeek(null);
+    setExpandedWeeks({ [currentWeekNum + 1]: true });
+
+    const newEstimate = calculateJobReadyEstimate(
+      roleResult?.gaps ?? [],
+      profile.hoursPerWeek,
+      getUntickedRemedialHours(updatedRoadmap),
+      nextMissedWeeks
+    );
+    setRescheduleToast(
+      `No problem. Your plan moved by one week. Job-ready date is now ${newEstimate.jobReadyDateLabel}. Keep going!`
+    );
   }
 
   function handleToggleTask(weekNum: number, taskIdx: number) {
@@ -442,6 +487,7 @@ export function RoadmapView({
             missedConcepts:
               uniqueMissed.length > 0 ? uniqueMissed : [quizWeek.focus],
             spareHours,
+            language,
           }),
         });
         const data = await res.json();
@@ -468,7 +514,8 @@ export function RoadmapView({
         const oldEst = calculateJobReadyEstimate(
           roleResult?.gaps ?? [],
           profile.hoursPerWeek,
-          oldRemedial
+          oldRemedial,
+          roadmap.missedWeeks ?? 0
         );
 
         const updatedWeeks = roadmap.weeks.map((w) => {
@@ -487,7 +534,8 @@ export function RoadmapView({
         const newEst = calculateJobReadyEstimate(
           roleResult?.gaps ?? [],
           profile.hoursPerWeek,
-          newRemedial
+          newRemedial,
+          roadmap.missedWeeks ?? 0
         );
         const daysLater = Math.max(
           0,
@@ -574,12 +622,14 @@ export function RoadmapView({
       const oldEstimate = calculateJobReadyEstimate(
         roleResult?.gaps ?? [],
         profile.hoursPerWeek,
-        currentRemedial
+        currentRemedial,
+        roadmap.missedWeeks ?? 0
       );
       const newEstimate = calculateJobReadyEstimate(
         nextTargetResult?.gaps ?? [],
         profile.hoursPerWeek,
-        currentRemedial
+        currentRemedial,
+        roadmap.missedWeeks ?? 0
       );
 
       let daysEarlier = 0;
@@ -666,6 +716,7 @@ export function RoadmapView({
               metSkills: (nextTargetResult?.strengths ?? []).map((s) => s.name),
               completedFocuses: finishedOrEarlier.map((w) => w.focus),
               useFallbackModel,
+              language,
             }),
           });
           const data = await res.json();
@@ -778,6 +829,7 @@ export function RoadmapView({
           metSkills: (nextTargetResult?.strengths ?? []).map((s) => s.name),
           completedFocuses: finishedOrEarlier.map((w) => w.focus),
           useFallbackModel,
+          language,
         }),
       });
       const data = await res.json();
@@ -890,6 +942,7 @@ export function RoadmapView({
         body: JSON.stringify({
           role: profile.targetRole,
           milestone: week.milestone,
+          language,
         }),
       });
       const data = await res.json();
@@ -1001,25 +1054,47 @@ export function RoadmapView({
           </div>
         </div>
 
-        <Button
-          type="button"
-          variant="outline"
-          disabled={isGenerating}
-          onClick={() => generateRoadmap(profile)}
-        >
-          {isGenerating ? (
-            <>
-              <Loader2 className="mr-2 h-4 w-4 animate-spin" />
-              Regenerating...
-            </>
-          ) : (
-            <>
-              <RefreshCw className="mr-2 h-4 w-4" />
-              Regenerate roadmap
-            </>
-          )}
-        </Button>
+        <div className="flex flex-col items-start sm:items-end gap-1.5">
+          <Button
+            type="button"
+            variant="outline"
+            disabled={isGenerating}
+            onClick={() => generateRoadmap(profile)}
+          >
+            {isGenerating ? (
+              <>
+                <Loader2 className="mr-2 h-4 w-4 animate-spin" />
+                Regenerating...
+              </>
+            ) : (
+              <>
+                <RefreshCw className="mr-2 h-4 w-4" />
+                Regenerate in {language}
+              </>
+            )}
+          </Button>
+          <span className="text-xs text-slate-600">
+            New guidance will be generated in {language}
+          </span>
+        </div>
       </div>
+
+      {/* Reschedule Toast */}
+      {rescheduleToast && (
+        <div className="flex items-start justify-between gap-3 rounded-xl border border-indigo-200 bg-indigo-50 p-4 text-sm text-indigo-900">
+          <div className="flex items-start gap-2.5">
+            <Clock className="h-5 w-5 shrink-0 text-indigo-600 mt-0.5" />
+            <p className="font-medium">{rescheduleToast}</p>
+          </div>
+          <button
+            type="button"
+            onClick={() => setRescheduleToast(null)}
+            className="text-indigo-700 hover:text-indigo-900 cursor-pointer"
+          >
+            <X className="h-4 w-4" />
+          </button>
+        </div>
+      )}
 
       {/* Remedial Toast */}
       {toastMessage && (
@@ -1282,6 +1357,14 @@ export function RoadmapView({
                               Current
                             </Badge>
                           )}
+                          {week.rescheduled && (
+                            <Badge
+                              variant="secondary"
+                              className="bg-slate-100 text-slate-700 border border-slate-200 text-xs"
+                            >
+                              Rescheduled
+                            </Badge>
+                          )}
                           {week.replannedNote && (
                             <Badge
                               variant="secondary"
@@ -1444,24 +1527,67 @@ export function RoadmapView({
                         </div>
 
                         {week.milestoneStatus !== "passed" && (
-                          <Button
-                            type="button"
-                            size="sm"
-                            disabled={
-                              !canTakeQuiz || isLoadingQuizForWeek === week.week
-                            }
-                            onClick={() => handleStartMilestoneQuiz(week)}
-                            className="bg-brand-gradient text-white border-0 shadow-sm shrink-0"
-                          >
-                            {isLoadingQuizForWeek === week.week ? (
-                              <>
-                                <Loader2 className="mr-2 h-4 w-4 animate-spin" />
-                                Loading quiz...
-                              </>
-                            ) : (
-                              "Take milestone quiz"
-                            )}
-                          </Button>
+                          <div className="flex flex-wrap items-center gap-2 shrink-0">
+                            {isCurrent &&
+                              (confirmingMissedWeek === week.week ? (
+                                <div className="flex items-center gap-1.5 rounded-lg border border-slate-200 bg-white px-2.5 py-1 text-xs">
+                                  <span className="text-slate-700 font-medium">
+                                    Shift +1 week?
+                                  </span>
+                                  <Button
+                                    type="button"
+                                    size="sm"
+                                    onClick={() => handleMissWeek(week.week)}
+                                    className="h-6 px-2 text-xs bg-indigo-600 hover:bg-indigo-700 text-white"
+                                  >
+                                    Confirm
+                                  </Button>
+                                  <Button
+                                    type="button"
+                                    size="sm"
+                                    variant="outline"
+                                    onClick={() =>
+                                      setConfirmingMissedWeek(null)
+                                    }
+                                    className="h-6 px-2 text-xs"
+                                  >
+                                    Cancel
+                                  </Button>
+                                </div>
+                              ) : (
+                                <Button
+                                  type="button"
+                                  size="sm"
+                                  variant="outline"
+                                  onClick={() =>
+                                    setConfirmingMissedWeek(week.week)
+                                  }
+                                  className="text-xs text-slate-700 bg-white"
+                                >
+                                  I missed this week
+                                </Button>
+                              ))}
+
+                            <Button
+                              type="button"
+                              size="sm"
+                              disabled={
+                                !canTakeQuiz ||
+                                isLoadingQuizForWeek === week.week
+                              }
+                              onClick={() => handleStartMilestoneQuiz(week)}
+                              className="bg-brand-gradient text-white border-0 shadow-sm shrink-0"
+                            >
+                              {isLoadingQuizForWeek === week.week ? (
+                                <>
+                                  <Loader2 className="mr-2 h-4 w-4 animate-spin" />
+                                  Loading quiz...
+                                </>
+                              ) : (
+                                "Take milestone quiz"
+                              )}
+                            </Button>
+                          </div>
                         )}
                       </div>
 
@@ -1555,6 +1681,7 @@ export function RoadmapView({
                                     )}
                                     <InterviewPracticeBox
                                       question={iq}
+                                      language={language}
                                       onSaveAttempt={(attempt) =>
                                         handleSaveInterviewAttempt(
                                           week.week,

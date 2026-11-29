@@ -2,6 +2,7 @@ import { NextResponse } from "next/server";
 import { Type, type Schema } from "@google/genai";
 import { z } from "zod";
 import { generateStructuredJson, getAiErrorDetails } from "@/lib/gemini";
+import { languagePromptInstruction } from "@/lib/language";
 
 const RequestSchema = z.object({
   question: z.string().trim().min(1),
@@ -11,6 +12,7 @@ const RequestSchema = z.object({
     .trim()
     .min(20, "Please write at least 20 characters for your answer.")
     .max(2000, "Answer is too long (maximum 2000 characters)."),
+  language: z.enum(["English", "Hindi", "Telugu"]).optional().default("English"),
 });
 
 const GradeAnswerResponseSchema = z.object({
@@ -52,8 +54,9 @@ export async function POST(request: Request) {
       );
     }
 
-    const { question, what_a_good_answer_covers, answer } = parsed.data;
-    const prompt = `You are a friendly technical interviewer. Question: ${question}. What a good answer covers: ${what_a_good_answer_covers}. Candidate answer: ${answer}. Return JSON only: {"score": 1-10, "covered": [string], "missing": [string], "feedback": string, "better_answer": string}. Be fair and specific. Feedback max 60 words. better_answer max 90 words.`;
+    const { question, what_a_good_answer_covers, answer, language } =
+      parsed.data;
+    const prompt = `You are a friendly technical interviewer. Question: ${question}. What a good answer covers: ${what_a_good_answer_covers}. Candidate answer: ${answer}. Return JSON only: {"score": 1-10, "covered": [string], "missing": [string], "feedback": string, "better_answer": string}. Be fair and specific. Feedback max 60 words. better_answer max 90 words. ${languagePromptInstruction(language)}`;
 
     const result = await generateStructuredJson({
       prompt,

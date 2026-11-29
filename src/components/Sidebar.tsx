@@ -11,9 +11,14 @@ import {
   X,
   Trash2,
   CheckCircle2,
+  Languages,
 } from "lucide-react";
 import { cn } from "@/lib/utils";
 import { Button } from "@/components/ui/button";
+import {
+  GUIDANCE_LANGUAGES,
+  type GuidanceLanguage,
+} from "@/lib/language";
 
 export type NavTab = "Profile" | "Career Match" | "Roadmap" | "Projects";
 
@@ -41,6 +46,8 @@ interface SidebarProps {
   activeTab: NavTab;
   onSelectTab: (tab: NavTab) => void;
   progress: SidebarProgress;
+  language: GuidanceLanguage;
+  onLanguageChange: (language: GuidanceLanguage) => void;
   onResetAll: () => void;
 }
 
@@ -48,6 +55,8 @@ export function Sidebar({
   activeTab,
   onSelectTab,
   progress,
+  language,
+  onLanguageChange,
   onResetAll,
 }: SidebarProps) {
   const [mobileOpen, setMobileOpen] = useState(false);
@@ -111,6 +120,28 @@ export function Sidebar({
         );
       })}
     </nav>
+  );
+
+  const languageSelector = (
+    <div className="px-3 pb-3">
+      <label className="block space-y-1.5 rounded-xl border border-slate-800/80 bg-slate-900/70 p-2.5">
+        <span className="flex items-center gap-1.5 text-[11px] font-medium uppercase tracking-wider text-slate-400">
+          <Languages className="h-3.5 w-3.5 text-indigo-400" />
+          Guidance language
+        </span>
+        <select
+          value={language}
+          onChange={(e) => onLanguageChange(e.target.value as GuidanceLanguage)}
+          className="w-full rounded-lg border border-slate-700 bg-slate-950 px-2.5 py-1.5 text-xs font-medium text-slate-200 focus:border-indigo-500 focus:outline-none cursor-pointer"
+        >
+          {GUIDANCE_LANGUAGES.map((lang) => (
+            <option key={lang} value={lang}>
+              {lang}
+            </option>
+          ))}
+        </select>
+      </label>
+    </div>
   );
 
   const resetFooter = (
@@ -214,6 +245,7 @@ export function Sidebar({
         {mobileOpen && (
           <div className="md:hidden border-b border-slate-800/80 bg-slate-950">
             {navContent}
+            {languageSelector}
             {resetFooter}
           </div>
         )}
@@ -223,7 +255,10 @@ export function Sidebar({
       </div>
 
       {/* Desktop footer */}
-      <div className="hidden md:block">{resetFooter}</div>
+      <div className="hidden md:block">
+        {languageSelector}
+        {resetFooter}
+      </div>
     </aside>
   );
 }

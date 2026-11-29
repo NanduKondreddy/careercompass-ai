@@ -3,6 +3,7 @@ import { Type, type Schema } from "@google/genai";
 import { z } from "zod";
 import { benchmarks } from "@/lib/benchmarks";
 import { generateStructuredJson, getAiErrorDetails } from "@/lib/gemini";
+import { languagePromptInstruction } from "@/lib/language";
 
 const RequestSchema = z.object({
   targetRole: z.string().trim().min(1),
@@ -18,6 +19,7 @@ const RequestSchema = z.object({
       })
     )
     .default([]),
+  language: z.enum(["English", "Hindi", "Telugu"]).optional().default("English"),
 });
 
 const ProjectIdeasResponseSchema = z.object({
@@ -79,7 +81,7 @@ export async function POST(request: Request) {
       );
     }
 
-    const { targetRole, experienceLevel, topGaps } = parsed.data;
+    const { targetRole, experienceLevel, topGaps, language } = parsed.data;
     const roleBenchmark = benchmarks.roles.find(
       (r) => r.role.toLowerCase() === targetRole.toLowerCase()
     );
@@ -104,7 +106,7 @@ export async function POST(request: Request) {
             .join(", ")
         : roleSkillNames.slice(0, 4).join(", ");
 
-    const prompt = `Suggest 3 portfolio projects for a ${experienceLevel} student targeting ${roleBenchmark.role} that close these gaps: ${gapsText}. Avoid to-do apps, calculators and tutorial clones; each must solve a real user problem. Return JSON only: {"projects": [{"title": string, "problem": string, "skills_proven": [string], "estimated_hours": number, "difficulty": "Beginner"|"Intermediate"|"Advanced"}]}. Only use skill names from this list in skills_proven: ${roleSkillNames.join(", ")}.`;
+    const prompt = `Suggest 3 portfolio projects for a ${experienceLevel} student targeting ${roleBenchmark.role} that close these gaps: ${gapsText}. Avoid to-do apps, calculators and tutorial clones; each must solve a real user problem. Return JSON only: {"projects": [{"title": string, "problem": string, "skills_proven": [string], "estimated_hours": number, "difficulty": "Beginner"|"Intermediate"|"Advanced"}]}. Only use skill names from this list in skills_proven: ${roleSkillNames.join(", ")}. ${languagePromptInstruction(language)}`;
 
     const aiResult = await generateStructuredJson({
       prompt,
