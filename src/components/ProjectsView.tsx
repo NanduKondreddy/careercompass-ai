@@ -28,6 +28,7 @@ import {
   CardTitle,
 } from "@/components/ui/card";
 import { Badge } from "@/components/ui/badge";
+import { AiLoadingCard } from "@/components/AiLoadingCard";
 import {
   STORAGE_PROFILE_KEY,
   STORAGE_SKILLS_KEY,
@@ -45,6 +46,7 @@ export const STORAGE_PROJECTS_KEY = "careercompass_projects";
 
 interface ProjectsViewProps {
   onGoToCareerMatch: () => void;
+  onProgressChange?: () => void;
 }
 
 function getMethodBadgeClass(method: string): string {
@@ -116,7 +118,10 @@ function formatPrdAsMarkdown(project: ProjectIdea, prd: ProjectPrd): string {
   return lines.join("\n");
 }
 
-export function ProjectsView({ onGoToCareerMatch }: ProjectsViewProps) {
+export function ProjectsView({
+  onGoToCareerMatch,
+  onProgressChange,
+}: ProjectsViewProps) {
   const [profile, setProfile] = useState<UserProfile | null>(null);
   const [skillLevels, setSkillLevels] = useState<SkillLevelRecord[]>([]);
   const [projectsData, setProjectsData] = useState<StoredProjectsData | null>(
@@ -301,6 +306,7 @@ export function ProjectsView({ onGoToCareerMatch }: ProjectsViewProps) {
       localStorage.setItem(STORAGE_PROJECTS_KEY, JSON.stringify(nextData));
       setProjectsData(nextData);
       setSelectedProjectId(project.id);
+      onProgressChange?.();
     } catch (err) {
       setErrorMessage(
         err instanceof Error
@@ -454,7 +460,7 @@ export function ProjectsView({ onGoToCareerMatch }: ProjectsViewProps) {
               <h3 className="text-base font-semibold text-foreground">
                 Summary
               </h3>
-              <p className="text-sm text-muted-foreground leading-relaxed">
+              <p className="text-sm text-slate-700 leading-relaxed">
                 {selectedPrd.summary}
               </p>
             </section>
@@ -700,19 +706,27 @@ export function ProjectsView({ onGoToCareerMatch }: ProjectsViewProps) {
       )}
 
       {isLoadingIdeas && (
-        <Card className="border-border bg-white shadow-xs">
-          <CardContent className="flex flex-col items-center justify-center py-14 text-center space-y-3">
-            <Loader2 className="h-8 w-8 animate-spin text-indigo-600" />
-            <div>
-              <p className="font-medium text-foreground">
-                Generating 3 portfolio project ideas...
-              </p>
-              <p className="text-sm text-muted-foreground">
-                Targeting your top skill gaps for {profile.targetRole}.
-              </p>
-            </div>
-          </CardContent>
-        </Card>
+        <AiLoadingCard
+          messages={[
+            "Finding projects that close your gaps...",
+            "Designing the database...",
+            "Writing API endpoints...",
+          ]}
+          skeletonCount={3}
+          layout="grid"
+        />
+      )}
+
+      {generatingPrdForId && (
+        <AiLoadingCard
+          messages={[
+            "Finding projects that close your gaps...",
+            "Designing the database...",
+            "Writing API endpoints...",
+          ]}
+          skeletonCount={2}
+          compact
+        />
       )}
 
       {!isLoadingIdeas && projectsData && (

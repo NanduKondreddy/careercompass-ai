@@ -13,7 +13,7 @@ const geistMono = Geist_Mono({
 });
 
 export const metadata: Metadata = {
-  title: "CareerCompass AI",
+  title: "CareerCompass AI - Know where you stand",
   description:
     "AI-powered skill verification, career matching, and personalized learning roadmap.",
 };

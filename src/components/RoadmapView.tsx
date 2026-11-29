@@ -30,6 +30,7 @@ import {
 } from "@/components/ui/card";
 import { Badge } from "@/components/ui/badge";
 import { Progress } from "@/components/ui/progress";
+import { AiLoadingCard } from "@/components/AiLoadingCard";
 import {
   STORAGE_PROFILE_KEY,
   STORAGE_SKILLS_KEY,
@@ -58,6 +59,8 @@ export const STORAGE_ROADMAP_KEY = "careercompass_roadmap";
 
 interface RoadmapViewProps {
   onGoToCareerMatch: () => void;
+  onGoToProjects: () => void;
+  onProgressChange?: () => void;
 }
 
 interface CelebrationState {
@@ -72,7 +75,11 @@ function sleep(ms: number): Promise<void> {
   return new Promise((resolve) => setTimeout(resolve, ms));
 }
 
-export function RoadmapView({ onGoToCareerMatch }: RoadmapViewProps) {
+export function RoadmapView({
+  onGoToCareerMatch,
+  onGoToProjects,
+  onProgressChange,
+}: RoadmapViewProps) {
   const [profile, setProfile] = useState<UserProfile | null>(null);
   const [skillLevels, setSkillLevels] = useState<SkillLevelRecord[]>([]);
   const [roadmap, setRoadmap] = useState<StoredRoadmap | null>(null);
@@ -105,6 +112,40 @@ export function RoadmapView({ onGoToCareerMatch }: RoadmapViewProps) {
     null
   );
   const [isReplanning, setIsReplanning] = useState(false);
+  const [animatedReadiness, setAnimatedReadiness] = useState<number>(0);
+
+  // Animate readiness count-up over 1 second when celebration appears
+  useEffect(() => {
+    if (!celebration) return;
+    const from = celebration.oldReadiness;
+    const to = celebration.newReadiness;
+    if (from === to) {
+      let cancelled = false;
+      queueMicrotask(() => {
+        if (!cancelled) setAnimatedReadiness(to);
+      });
+      return () => {
+        cancelled = true;
+      };
+    }
+
+    let frameId: number;
+    const duration = 1000;
+    const start = performance.now();
+
+    const tick = (now: number) => {
+      const elapsed = now - start;
+      const t = Math.min(1, elapsed / duration);
+      const eased = 1 - Math.pow(1 - t, 3);
+      setAnimatedReadiness(Math.round(from + (to - from) * eased));
+      if (t < 1) {
+        frameId = requestAnimationFrame(tick);
+      }
+    };
+
+    frameId = requestAnimationFrame(tick);
+    return () => cancelAnimationFrame(frameId);
+  }, [celebration]);
 
   // Interview prep collapsible state per week
   const [openInterviewWeeks, setOpenInterviewWeeks] = useState<
@@ -251,6 +292,7 @@ export function RoadmapView({ onGoToCareerMatch }: RoadmapViewProps) {
   function saveRoadmap(next: StoredRoadmap) {
     localStorage.setItem(STORAGE_ROADMAP_KEY, JSON.stringify(next));
     setRoadmap(next);
+    onProgressChange?.();
   }
 
   function handleToggleWeek(weekNum: number) {
@@ -893,7 +935,9 @@ export function RoadmapView({ onGoToCareerMatch }: RoadmapViewProps) {
               <CardTitle className="text-base flex items-center gap-2 text-emerald-900">
                 <PartyPopper className="h-5 w-5 text-emerald-600" />
                 Milestone passed! Readiness {celebration.oldReadiness}% →{" "}
-                {celebration.newReadiness}%
+                <span className="tabular-nums font-bold">
+                  {animatedReadiness}%
+                </span>
               </CardTitle>
               <button
                 type="button"
@@ -1023,26 +1067,40 @@ export function RoadmapView({ onGoToCareerMatch }: RoadmapViewProps) {
       )}
 
       {/* Loading State */}
-      {isGenerating && !roadmap && (
-        <Card className="border-border bg-white shadow-xs">
-          <CardContent className="flex flex-col items-center justify-center py-14 text-center space-y-3">
-            <Loader2 className="h-8 w-8 animate-spin text-indigo-600" />
-            <div>
-              <p className="font-medium text-foreground">
-                Building your {profile.targetWeeks}-week roadmap...
-              </p>
-              <p className="text-sm text-muted-foreground">
-                Prioritizing your top skill gaps within {profile.hoursPerWeek}{" "}
-                hours/week.
-              </p>
-            </div>
-          </CardContent>
-        </Card>
+      {isGenerating && (
+        <AiLoadingCard
+          messages={[
+            "Ranking your skill gaps...",
+            "Fitting tasks into your weekly hours...",
+            "Planning your milestones...",
+          ]}
+          skeletonCount={roadmap ? 0 : 3}
+        />
+      )}
+
+      {isLoadingQuizForWeek !== null && (
+        <AiLoadingCard
+          messages={[
+            "Writing questions for your level...",
+            "Checking difficulty...",
+          ]}
+          skeletonCount={1}
+          compact
+        />
+      )}
+
+      {isReplanning && (
+        <AiLoadingCard
+          messages={["Finding what you missed...", "Adjusting your plan..."]}
+          skeletonCount={1}
+          compact
+        />
       )}
 
       {/* Vertical Timeline of Week Cards */}
       {roadmap && (
-        <div className="relative space-y-4 pl-6 before:absolute before:left-2.5 before:top-3 before:bottom-3 before:w-0.5 before:bg-indigo-100">
+        <>
+          <div className="relative space-y-4 pl-6 before:absolute before:left-2.5 before:top-3 before:bottom-3 before:w-0.5 before:bg-indigo-100">
           {roadmap.weeks.map((week) => {
             const isExpanded = Boolean(expandedWeeks[week.week]);
             const isCurrent = week.week === currentWeekNumber;
@@ -1385,7 +1443,30 @@ export function RoadmapView({ onGoToCareerMatch }: RoadmapViewProps) {
               </div>
             );
           })}
-        </div>
+          </div>
+
+          <Card className="border-indigo-200 bg-indigo-50/40 shadow-xs">
+            <CardContent className="flex flex-col sm:flex-row sm:items-center justify-between gap-4 py-5">
+              <div>
+                <p className="text-sm font-semibold text-foreground">
+                  Next: pick a portfolio project that closes your gaps
+                </p>
+                <p className="text-xs text-slate-600 mt-0.5">
+                  Generate a scoped PRD with database tables, API endpoints, and
+                  build milestones.
+                </p>
+              </div>
+              <Button
+                type="button"
+                onClick={onGoToProjects}
+                className="bg-indigo-600 hover:bg-indigo-700 text-white shrink-0"
+              >
+                Go to Projects
+                <ArrowRight className="ml-2 h-4 w-4" />
+              </Button>
+            </CardContent>
+          </Card>
+        </>
       )}
 
       {/* Milestone Quiz Dialog */}
@@ -1462,6 +1543,17 @@ export function RoadmapView({ onGoToCareerMatch }: RoadmapViewProps) {
                   </button>
                 );
               })}
+
+              {isGradingQuiz && (
+                <AiLoadingCard
+                  messages={[
+                    "Finding what you missed...",
+                    "Adjusting your plan...",
+                  ]}
+                  skeletonCount={0}
+                  compact
+                />
+              )}
 
               {hasSubmittedAnswer && (
                 <div

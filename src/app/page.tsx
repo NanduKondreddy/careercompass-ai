@@ -2,15 +2,26 @@
 
 import { useState, useCallback, useEffect } from "react";
 import { Lock, Loader2 } from "lucide-react";
-import { Sidebar, type NavTab } from "@/components/Sidebar";
+import {
+  Sidebar,
+  type NavTab,
+  type SidebarProgress,
+} from "@/components/Sidebar";
 import {
   OnboardingFlow,
   STORAGE_PROFILE_KEY,
   STORAGE_SKILLS_KEY,
 } from "@/components/OnboardingFlow";
 import { CareerMatchView } from "@/components/CareerMatchView";
-import { RoadmapView } from "@/components/RoadmapView";
-import { ProjectsView } from "@/components/ProjectsView";
+import {
+  RoadmapView,
+  STORAGE_ROADMAP_KEY,
+} from "@/components/RoadmapView";
+import {
+  ProjectsView,
+  STORAGE_PROJECTS_KEY,
+} from "@/components/ProjectsView";
+import { scoreAllRoles, getTargetRoleResult } from "@/lib/scoring";
 import {
   Card,
   CardContent,
@@ -19,6 +30,12 @@ import {
   CardTitle,
 } from "@/components/ui/card";
 import { Button } from "@/components/ui/button";
+import type {
+  SkillLevelRecord,
+  StoredProjectsData,
+  StoredRoadmap,
+  UserProfile,
+} from "@/types/career";
 
 export const STORAGE_ACTIVE_TAB_KEY = "careercompass_active_tab";
 const VALID_TABS: NavTab[] = ["Profile", "Career Match", "Roadmap", "Projects"];
@@ -27,11 +44,94 @@ function isValidTab(value: string | null): value is NavTab {
   return Boolean(value && VALID_TABS.includes(value as NavTab));
 }
 
+function readSidebarProgress(): SidebarProgress {
+  try {
+    const rawProfile = localStorage.getItem(STORAGE_PROFILE_KEY);
+    const rawSkills = localStorage.getItem(STORAGE_SKILLS_KEY);
+    const rawRoadmap = localStorage.getItem(STORAGE_ROADMAP_KEY);
+    const rawProjects = localStorage.getItem(STORAGE_PROJECTS_KEY);
+
+    const profile = rawProfile
+      ? (JSON.parse(rawProfile) as UserProfile)
+      : null;
+    const skills = rawSkills
+      ? (JSON.parse(rawSkills) as SkillLevelRecord[])
+      : [];
+    const roadmap = rawRoadmap
+      ? (JSON.parse(rawRoadmap) as StoredRoadmap)
+      : null;
+    const projects = rawProjects
+      ? (JSON.parse(rawProjects) as StoredProjectsData)
+      : null;
+
+    const profileDone = Boolean(profile && skills.length > 0);
+    const targetRoleSet = Boolean(
+      profile?.targetRole && profile.targetRole !== "Not sure"
+    );
+    const roadmapExists = Boolean(roadmap && roadmap.weeks?.length > 0);
+    const prdExists = Boolean(
+      projects?.prds && Object.keys(projects.prds).length > 0
+    );
+
+    let readinessPct: number | null = null;
+    if (profileDone) {
+      const results = scoreAllRoles(skills);
+      const target = getTargetRoleResult(
+        results,
+        profile?.targetRole ?? "Not sure"
+      );
+      if (target) {
+        readinessPct = target.matchPct;
+      }
+    }
+
+    return {
+      profileDone,
+      targetRoleSet,
+      roadmapExists,
+      prdExists,
+      readinessPct,
+    };
+  } catch {
+    return {
+      profileDone: false,
+      targetRoleSet: false,
+      roadmapExists: false,
+      prdExists: false,
+      readinessPct: null,
+    };
+  }
+}
+
 export default function HomePage() {
   const [activeTab, setActiveTab] = useState<NavTab>("Profile");
   const [profileCompleted, setProfileCompleted] = useState(false);
+  const [sidebarProgress, setSidebarProgress] = useState<SidebarProgress>({
+    profileDone: false,
+    targetRoleSet: false,
+    roadmapExists: false,
+    prdExists: false,
+    readinessPct: null,
+  });
   const [hydrated, setHydrated] = useState(false);
   const [resetCounter, setResetCounter] = useState(0);
+
+  const refreshSidebarProgress = useCallback(() => {
+    setSidebarProgress(readSidebarProgress());
+  }, []);
+
+  const handleSelectTab = useCallback(
+    (tab: NavTab) => {
+      setActiveTab(tab);
+      try {
+        localStorage.setItem(STORAGE_ACTIVE_TAB_KEY, tab);
+      } catch {
+        // Ignore storage errors
+      }
+      refreshSidebarProgress();
+    },
+    [refreshSidebarProgress]
+  );
 
   const handleResetAll = useCallback(() => {
     try {
@@ -45,17 +145,15 @@ export default function HomePage() {
       // Ignore storage errors
     }
     setProfileCompleted(false);
+    setSidebarProgress({
+      profileDone: false,
+      targetRoleSet: false,
+      roadmapExists: false,
+      prdExists: false,
+      readinessPct: null,
+    });
     setActiveTab("Profile");
     setResetCounter((c) => c + 1);
-  }, []);
-
-  const handleSelectTab = useCallback((tab: NavTab) => {
-    setActiveTab(tab);
-    try {
-      localStorage.setItem(STORAGE_ACTIVE_TAB_KEY, tab);
-    } catch {
-      // Ignore storage errors
-    }
   }, []);
 
   useEffect(() => {
@@ -63,15 +161,14 @@ export default function HomePage() {
     queueMicrotask(() => {
       if (cancelled) return;
       try {
-        const hasProfile = Boolean(localStorage.getItem(STORAGE_PROFILE_KEY));
-        const hasSkills = Boolean(localStorage.getItem(STORAGE_SKILLS_KEY));
-        const isComplete = hasProfile && hasSkills;
-        setProfileCompleted(isComplete);
+        const nextProgress = readSidebarProgress();
+        setSidebarProgress(nextProgress);
+        setProfileCompleted(nextProgress.profileDone);
 
         const savedTab = localStorage.getItem(STORAGE_ACTIVE_TAB_KEY);
         if (isValidTab(savedTab)) {
           setActiveTab(savedTab);
-        } else if (isComplete) {
+        } else if (nextProgress.profileDone) {
           setActiveTab("Career Match");
         }
       } catch {
@@ -85,14 +182,18 @@ export default function HomePage() {
     };
   }, []);
 
-  const handleProfileSaved = useCallback((saved: boolean) => {
-    setProfileCompleted(saved);
-  }, []);
+  const handleProfileSaved = useCallback(
+    (saved: boolean) => {
+      setProfileCompleted(saved);
+      refreshSidebarProgress();
+    },
+    [refreshSidebarProgress]
+  );
 
   const renderContent = () => {
     if (!hydrated) {
       return (
-        <div className="flex items-center justify-center py-20 text-muted-foreground">
+        <div className="flex items-center justify-center py-20 text-slate-600">
           <Loader2 className="h-5 w-5 animate-spin mr-2 text-indigo-600" />
           Loading...
         </div>
@@ -136,7 +237,10 @@ export default function HomePage() {
 
     if (activeTab === "Career Match") {
       return (
-        <CareerMatchView onGoToRoadmap={() => handleSelectTab("Roadmap")} />
+        <CareerMatchView
+          onGoToRoadmap={() => handleSelectTab("Roadmap")}
+          onProgressChange={refreshSidebarProgress}
+        />
       );
     }
 
@@ -144,6 +248,8 @@ export default function HomePage() {
       return (
         <RoadmapView
           onGoToCareerMatch={() => handleSelectTab("Career Match")}
+          onGoToProjects={() => handleSelectTab("Projects")}
+          onProgressChange={refreshSidebarProgress}
         />
       );
     }
@@ -151,6 +257,7 @@ export default function HomePage() {
     return (
       <ProjectsView
         onGoToCareerMatch={() => handleSelectTab("Career Match")}
+        onProgressChange={refreshSidebarProgress}
       />
     );
   };
@@ -160,7 +267,7 @@ export default function HomePage() {
       <Sidebar
         activeTab={activeTab}
         onSelectTab={handleSelectTab}
-        profileCompleted={profileCompleted}
+        progress={sidebarProgress}
         onResetAll={handleResetAll}
       />
 

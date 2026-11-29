@@ -36,6 +36,7 @@ import {
 } from "@/components/ui/card";
 import { Badge } from "@/components/ui/badge";
 import { Progress } from "@/components/ui/progress";
+import { AiLoadingCard } from "@/components/AiLoadingCard";
 import {
   STORAGE_PROFILE_KEY,
   STORAGE_SKILLS_KEY,
@@ -57,6 +58,7 @@ export const STORAGE_READINESS_HISTORY_KEY = "careercompass_readiness_history";
 
 interface CareerMatchViewProps {
   onGoToRoadmap: () => void;
+  onProgressChange?: () => void;
 }
 
 interface CachedReasons {
@@ -76,7 +78,10 @@ function formatHistoryTime(iso: string): string {
   }
 }
 
-export function CareerMatchView({ onGoToRoadmap }: CareerMatchViewProps) {
+export function CareerMatchView({
+  onGoToRoadmap,
+  onProgressChange,
+}: CareerMatchViewProps) {
   const [profile, setProfile] = useState<UserProfile | null>(null);
   const [skillLevels, setSkillLevels] = useState<SkillLevelRecord[]>([]);
   const [careerReasons, setCareerReasons] = useState<CareerReason[]>([]);
@@ -87,6 +92,7 @@ export function CareerMatchView({ onGoToRoadmap }: CareerMatchViewProps) {
   const [quizzesPassed, setQuizzesPassed] = useState(0);
   const [isLoadingReasons, setIsLoadingReasons] = useState(false);
   const [reasonsError, setReasonsError] = useState<string | null>(null);
+  const [expandedRecs, setExpandedRecs] = useState<Record<string, boolean>>({});
   const [hydrated, setHydrated] = useState(false);
 
   // Hydrate profile, skillLevels, and readiness history from localStorage
@@ -292,8 +298,9 @@ export function CareerMatchView({ onGoToRoadmap }: CareerMatchViewProps) {
       };
       localStorage.setItem(STORAGE_PROFILE_KEY, JSON.stringify(updatedProfile));
       setProfile(updatedProfile);
+      onProgressChange?.();
     },
-    [profile]
+    [profile, onProgressChange]
   );
 
   if (!hydrated || !profile) {
@@ -445,12 +452,14 @@ export function CareerMatchView({ onGoToRoadmap }: CareerMatchViewProps) {
           </div>
 
           {isLoadingReasons && (
-            <Card className="border-border bg-white shadow-xs">
-              <CardContent className="flex items-center justify-center py-8 text-sm text-muted-foreground">
-                <Loader2 className="h-5 w-5 animate-spin mr-2 text-indigo-600" />
-                Analyzing your interests and verified skills to recommend paths...
-              </CardContent>
-            </Card>
+            <AiLoadingCard
+              messages={[
+                "Matching your interests...",
+                "Highlighting starter steps...",
+              ]}
+              skeletonCount={3}
+              layout="grid"
+            />
           )}
 
           {reasonsError && (
@@ -469,12 +478,13 @@ export function CareerMatchView({ onGoToRoadmap }: CareerMatchViewProps) {
                 const scored = roleResults.find(
                   (r) => r.role.toLowerCase() === rec.role.toLowerCase()
                 );
+                const isDetailsOpen = Boolean(expandedRecs[rec.role]);
                 return (
                   <Card
                     key={rec.role}
                     className="border-indigo-200 bg-indigo-50/30 shadow-xs flex flex-col justify-between"
                   >
-                    <CardHeader className="pb-3">
+                    <CardHeader className="pb-2">
                       <div className="flex items-center justify-between gap-2">
                         <CardTitle className="text-base">{rec.role}</CardTitle>
                         {scored && (
@@ -486,29 +496,47 @@ export function CareerMatchView({ onGoToRoadmap }: CareerMatchViewProps) {
                     </CardHeader>
                     <CardContent className="space-y-3 text-sm flex-1">
                       <div>
-                        <p className="font-medium text-foreground text-xs uppercase tracking-wide">
+                        <p className="font-semibold text-slate-800 text-xs uppercase tracking-wide">
                           Why it fits
                         </p>
-                        <p className="text-muted-foreground mt-0.5">
+                        <p className="text-slate-600 mt-0.5 leading-relaxed">
                           {rec.why_it_fits}
                         </p>
                       </div>
-                      <div>
-                        <p className="font-medium text-foreground text-xs uppercase tracking-wide">
-                          First step
-                        </p>
-                        <p className="text-muted-foreground mt-0.5">
-                          {rec.first_step}
-                        </p>
-                      </div>
-                      <div>
-                        <p className="font-medium text-foreground text-xs uppercase tracking-wide">
-                          Starter project
-                        </p>
-                        <p className="text-muted-foreground mt-0.5">
-                          {rec.starter_project}
-                        </p>
-                      </div>
+
+                      <button
+                        type="button"
+                        onClick={() =>
+                          setExpandedRecs((prev) => ({
+                            ...prev,
+                            [rec.role]: !prev[rec.role],
+                          }))
+                        }
+                        className="text-xs font-medium text-indigo-600 hover:text-indigo-800 cursor-pointer"
+                      >
+                        {isDetailsOpen ? "Hide details" : "Show details"}
+                      </button>
+
+                      {isDetailsOpen && (
+                        <div className="space-y-2.5 pt-1 border-t border-indigo-100">
+                          <div>
+                            <p className="font-semibold text-slate-800 text-xs uppercase tracking-wide">
+                              First step
+                            </p>
+                            <p className="text-slate-600 mt-0.5">
+                              {rec.first_step}
+                            </p>
+                          </div>
+                          <div>
+                            <p className="font-semibold text-slate-800 text-xs uppercase tracking-wide">
+                              Starter project
+                            </p>
+                            <p className="text-slate-600 mt-0.5">
+                              {rec.starter_project}
+                            </p>
+                          </div>
+                        </div>
+                      )}
                     </CardContent>
                     <div className="p-4 pt-0">
                       <Button
@@ -636,7 +664,13 @@ export function CareerMatchView({ onGoToRoadmap }: CareerMatchViewProps) {
                         return `${num} (${LEVEL_LABELS[num] ?? ""})${status}`;
                       }}
                     />
-                    <Legend />
+                    <Legend
+                      formatter={(value) => (
+                        <span className="text-slate-700 text-xs font-medium">
+                          {value}
+                        </span>
+                      )}
+                    />
                     <Bar
                       dataKey="Your level"
                       fill="#4f46e5"
@@ -655,90 +689,163 @@ export function CareerMatchView({ onGoToRoadmap }: CareerMatchViewProps) {
             </CardContent>
           </Card>
 
-          <div className="grid grid-cols-1 lg:grid-cols-2 gap-4">
-            {/* Top Gaps */}
-            <Card className="border-border bg-white shadow-xs">
-              <CardHeader>
-                <CardTitle className="text-base flex items-center gap-2">
-                  <BookOpen className="h-4 w-4 text-indigo-600" />
-                  Top Gaps ({activeRoleResult.gaps.length})
-                </CardTitle>
-                <CardDescription>
-                  Ranked by importance × skill deficit.
-                </CardDescription>
-              </CardHeader>
-              <CardContent className="space-y-3">
-                {activeRoleResult.gaps.length === 0 ? (
-                  <p className="text-sm text-emerald-700 flex items-center gap-2">
-                    <CheckCircle2 className="h-4 w-4" />
-                    You meet or exceed every skill required for this role!
-                  </p>
-                ) : (
-                  activeRoleResult.gaps.map((gap) => (
-                    <div
-                      key={gap.name}
-                      className="flex flex-col sm:flex-row sm:items-center justify-between gap-2 rounded-lg border border-border p-3"
-                    >
-                      <div className="space-y-1">
-                        <div className="flex items-center gap-2 flex-wrap">
-                          <span className="font-medium text-sm text-foreground">
-                            {gap.name}
-                          </span>
-                          {gap.statusLabel === "Verified" && (
-                            <Badge className="bg-emerald-50 text-emerald-700 border border-emerald-200 text-xs">
-                              <ShieldCheck className="mr-1 h-3 w-3" />
-                              Verified
-                            </Badge>
-                          )}
-                          {gap.statusLabel === "Claimed, not verified" && (
-                            <Badge
-                              variant="secondary"
-                              className="bg-amber-50 text-amber-800 border border-amber-200 text-xs"
-                            >
-                              <ShieldAlert className="mr-1 h-3 w-3" />
-                              Claimed, not verified
-                            </Badge>
-                          )}
-                          {gap.statusLabel === "Not started" && (
-                            <Badge
-                              variant="secondary"
-                              className="bg-slate-100 text-slate-600 border border-slate-200 text-xs"
-                            >
-                              Not started
-                            </Badge>
-                          )}
-                        </div>
-                        <p className="text-xs text-muted-foreground">
-                          Your level: {gap.current} ({LEVEL_LABELS[gap.current]})
-                          {" · "}Required: {gap.required} (
-                          {LEVEL_LABELS[gap.required]})
-                        </p>
-                      </div>
-                    </div>
-                  ))
-                )}
-              </CardContent>
-            </Card>
+          {activeRoleResult.strengths.length === 0 ? (
+            <div className="space-y-4">
+              <Card className="border-border bg-white shadow-xs">
+                <CardContent className="flex items-center gap-2.5 py-3.5 text-sm text-slate-600">
+                  <Award className="h-4 w-4 shrink-0 text-emerald-600" />
+                  <span>
+                    No strengths yet. Pass milestone quizzes to build them.
+                  </span>
+                </CardContent>
+              </Card>
 
-            {/* Strengths */}
-            <Card className="border-border bg-white shadow-xs">
-              <CardHeader>
-                <CardTitle className="text-base flex items-center gap-2">
-                  <Award className="h-4 w-4 text-emerald-600" />
-                  Strengths ({activeRoleResult.strengths.length})
-                </CardTitle>
-                <CardDescription>
-                  Skills where you already meet or exceed the benchmark.
-                </CardDescription>
-              </CardHeader>
-              <CardContent className="space-y-3">
-                {activeRoleResult.strengths.length === 0 ? (
-                  <p className="text-sm text-muted-foreground">
-                    No benchmark skills met yet — your roadmap will help you
-                    build them step by step.
-                  </p>
-                ) : (
-                  activeRoleResult.strengths.map((str) => (
+              <Card className="border-border bg-white shadow-xs">
+                <CardHeader>
+                  <CardTitle className="text-base flex items-center gap-2">
+                    <BookOpen className="h-4 w-4 text-indigo-600" />
+                    Top Gaps ({activeRoleResult.gaps.length})
+                  </CardTitle>
+                  <CardDescription className="text-slate-600">
+                    Ranked by importance × skill deficit.
+                  </CardDescription>
+                </CardHeader>
+                <CardContent className="space-y-3">
+                  {activeRoleResult.gaps.length === 0 ? (
+                    <p className="text-sm text-emerald-700 flex items-center gap-2">
+                      <CheckCircle2 className="h-4 w-4" />
+                      You meet or exceed every skill required for this role!
+                    </p>
+                  ) : (
+                    <div className="grid grid-cols-1 md:grid-cols-2 gap-3">
+                      {activeRoleResult.gaps.map((gap) => (
+                        <div
+                          key={gap.name}
+                          className="flex flex-col sm:flex-row sm:items-center justify-between gap-2 rounded-lg border border-border p-3"
+                        >
+                          <div className="space-y-1">
+                            <div className="flex items-center gap-2 flex-wrap">
+                              <span className="font-medium text-sm text-foreground">
+                                {gap.name}
+                              </span>
+                              {gap.statusLabel === "Verified" && (
+                                <Badge className="bg-emerald-50 text-emerald-700 border border-emerald-200 text-xs">
+                                  <ShieldCheck className="mr-1 h-3 w-3" />
+                                  Verified
+                                </Badge>
+                              )}
+                              {gap.statusLabel === "Claimed, not verified" && (
+                                <Badge
+                                  variant="secondary"
+                                  className="bg-amber-50 text-amber-800 border border-amber-200 text-xs"
+                                >
+                                  <ShieldAlert className="mr-1 h-3 w-3" />
+                                  Claimed, not verified
+                                </Badge>
+                              )}
+                              {gap.statusLabel === "Not started" && (
+                                <Badge
+                                  variant="secondary"
+                                  className="bg-slate-100 text-slate-600 border border-slate-200 text-xs"
+                                >
+                                  Not started
+                                </Badge>
+                              )}
+                            </div>
+                            <p className="text-xs text-slate-600">
+                              Your level: {gap.current} (
+                              {LEVEL_LABELS[gap.current]})
+                              {" · "}Required: {gap.required} (
+                              {LEVEL_LABELS[gap.required]})
+                            </p>
+                          </div>
+                        </div>
+                      ))}
+                    </div>
+                  )}
+                </CardContent>
+              </Card>
+            </div>
+          ) : (
+            <div className="grid grid-cols-1 lg:grid-cols-2 gap-4">
+              {/* Top Gaps */}
+              <Card className="border-border bg-white shadow-xs">
+                <CardHeader>
+                  <CardTitle className="text-base flex items-center gap-2">
+                    <BookOpen className="h-4 w-4 text-indigo-600" />
+                    Top Gaps ({activeRoleResult.gaps.length})
+                  </CardTitle>
+                  <CardDescription className="text-slate-600">
+                    Ranked by importance × skill deficit.
+                  </CardDescription>
+                </CardHeader>
+                <CardContent className="space-y-3">
+                  {activeRoleResult.gaps.length === 0 ? (
+                    <p className="text-sm text-emerald-700 flex items-center gap-2">
+                      <CheckCircle2 className="h-4 w-4" />
+                      You meet or exceed every skill required for this role!
+                    </p>
+                  ) : (
+                    activeRoleResult.gaps.map((gap) => (
+                      <div
+                        key={gap.name}
+                        className="flex flex-col sm:flex-row sm:items-center justify-between gap-2 rounded-lg border border-border p-3"
+                      >
+                        <div className="space-y-1">
+                          <div className="flex items-center gap-2 flex-wrap">
+                            <span className="font-medium text-sm text-foreground">
+                              {gap.name}
+                            </span>
+                            {gap.statusLabel === "Verified" && (
+                              <Badge className="bg-emerald-50 text-emerald-700 border border-emerald-200 text-xs">
+                                <ShieldCheck className="mr-1 h-3 w-3" />
+                                Verified
+                              </Badge>
+                            )}
+                            {gap.statusLabel === "Claimed, not verified" && (
+                              <Badge
+                                variant="secondary"
+                                className="bg-amber-50 text-amber-800 border border-amber-200 text-xs"
+                              >
+                                <ShieldAlert className="mr-1 h-3 w-3" />
+                                Claimed, not verified
+                              </Badge>
+                            )}
+                            {gap.statusLabel === "Not started" && (
+                              <Badge
+                                variant="secondary"
+                                className="bg-slate-100 text-slate-600 border border-slate-200 text-xs"
+                              >
+                                Not started
+                              </Badge>
+                            )}
+                          </div>
+                          <p className="text-xs text-slate-600">
+                            Your level: {gap.current} (
+                            {LEVEL_LABELS[gap.current]})
+                            {" · "}Required: {gap.required} (
+                            {LEVEL_LABELS[gap.required]})
+                          </p>
+                        </div>
+                      </div>
+                    ))
+                  )}
+                </CardContent>
+              </Card>
+
+              {/* Strengths */}
+              <Card className="border-border bg-white shadow-xs">
+                <CardHeader>
+                  <CardTitle className="text-base flex items-center gap-2">
+                    <Award className="h-4 w-4 text-emerald-600" />
+                    Strengths ({activeRoleResult.strengths.length})
+                  </CardTitle>
+                  <CardDescription className="text-slate-600">
+                    Skills where you already meet or exceed the benchmark.
+                  </CardDescription>
+                </CardHeader>
+                <CardContent className="space-y-3">
+                  {activeRoleResult.strengths.map((str) => (
                     <div
                       key={str.name}
                       className="flex items-center justify-between gap-2 rounded-lg border border-emerald-200 bg-emerald-50/40 p-3"
@@ -750,13 +857,35 @@ export function CareerMatchView({ onGoToRoadmap }: CareerMatchViewProps) {
                         Level {str.current} / {str.required} req
                       </Badge>
                     </div>
-                  ))
-                )}
-              </CardContent>
-            </Card>
-          </div>
+                  ))}
+                </CardContent>
+              </Card>
+            </div>
+          )}
         </section>
       )}
+
+      {/* Next-step CTA Card */}
+      <Card className="border-indigo-200 bg-indigo-50/40 shadow-xs">
+        <CardContent className="flex flex-col sm:flex-row sm:items-center justify-between gap-4 py-5">
+          <div>
+            <p className="text-sm font-semibold text-foreground">
+              Next: get your week-by-week roadmap
+            </p>
+            <p className="text-xs text-slate-600 mt-0.5">
+              Turn your skill gaps into concrete weekly tasks and milestones.
+            </p>
+          </div>
+          <Button
+            type="button"
+            onClick={onGoToRoadmap}
+            className="bg-indigo-600 hover:bg-indigo-700 text-white shrink-0"
+          >
+            Go to Roadmap
+            <ArrowRight className="ml-2 h-4 w-4" />
+          </Button>
+        </CardContent>
+      </Card>
     </div>
   );
 }

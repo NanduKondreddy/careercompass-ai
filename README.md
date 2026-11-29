@@ -10,7 +10,7 @@ An AI-powered career development platform that takes a student from career confu
 
 ## Live App
 
-**Try it here:** [careercompass-ai.vercel.app](PASTE_VERCEL_URL_HERE)
+**Try it here:** [careercompass-ai-blue.vercel.app](https://careercompass-ai-blue.vercel.app)
 
 No sign-up needed. On the Profile page, use **Load demo persona** to fill the form with a sample student, or enter your own details. Use **Reset all data** in the sidebar to start again.
 

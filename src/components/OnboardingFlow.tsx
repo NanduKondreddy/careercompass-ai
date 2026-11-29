@@ -34,6 +34,7 @@ import {
 } from "@/components/ui/select";
 import { Badge } from "@/components/ui/badge";
 import { Progress } from "@/components/ui/progress";
+import { AiLoadingCard } from "@/components/AiLoadingCard";
 import { getBenchmarkRoles, LEVEL_LABELS } from "@/lib/benchmarks";
 import { mergeAndNormalizeSkills } from "@/lib/skill-normalization";
 import type {
@@ -759,6 +760,17 @@ export function OnboardingFlow({
         </Card>
       )}
 
+      {step === "form" && isAnalyzing && (
+        <AiLoadingCard
+          messages={[
+            "Reading your resume...",
+            "Checking your GitHub repos...",
+            "Matching skills to industry benchmarks...",
+          ]}
+          skeletonCount={3}
+        />
+      )}
+
       {step === "claimed" && (
         <div className="space-y-5">
           {githubData && (
@@ -907,6 +919,16 @@ export function OnboardingFlow({
               </Button>
             </CardFooter>
           </Card>
+
+          {isGeneratingQuiz && (
+            <AiLoadingCard
+              messages={[
+                "Writing questions for your level...",
+                "Checking difficulty...",
+              ]}
+              skeletonCount={2}
+            />
+          )}
         </div>
       )}
 
@@ -1014,7 +1036,8 @@ export function OnboardingFlow({
       )}
 
       {step === "summary" && (
-        <Card className="border-border bg-white shadow-xs">
+        <div className="space-y-5">
+          <Card className="border-border bg-white shadow-xs">
           <CardHeader>
             <div className="flex items-center gap-2 text-indigo-600 mb-1">
               <CheckCircle2 className="h-5 w-5" />
@@ -1122,6 +1145,29 @@ export function OnboardingFlow({
             </Button>
           </CardFooter>
         </Card>
+
+        <Card className="border-indigo-200 bg-indigo-50/40 shadow-xs">
+          <CardContent className="flex flex-col sm:flex-row sm:items-center justify-between gap-4 py-5">
+            <div>
+              <p className="text-sm font-semibold text-foreground">
+                Next: see how you match 6 tech roles
+              </p>
+              <p className="text-xs text-slate-600 mt-0.5">
+                View your readiness score, skill gaps, and tailored career
+                recommendations.
+              </p>
+            </div>
+            <Button
+              type="button"
+              onClick={onContinueToCareerMatch}
+              className="bg-indigo-600 hover:bg-indigo-700 text-white shrink-0"
+            >
+              Go to Career Match
+              <ArrowRight className="ml-2 h-4 w-4" />
+            </Button>
+          </CardContent>
+        </Card>
+        </div>
       )}
     </div>
   );
