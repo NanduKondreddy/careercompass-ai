@@ -14,26 +14,39 @@ import {
   Lock,
   Sparkles,
   BookOpen,
+  PartyPopper,
+  MessageSquare,
+  X,
+  ArrowRight,
 } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import {
   Card,
   CardContent,
   CardDescription,
+  CardFooter,
   CardHeader,
   CardTitle,
 } from "@/components/ui/card";
 import { Badge } from "@/components/ui/badge";
+import { Progress } from "@/components/ui/progress";
 import {
   STORAGE_PROFILE_KEY,
   STORAGE_SKILLS_KEY,
 } from "@/components/OnboardingFlow";
+import { STORAGE_READINESS_HISTORY_KEY } from "@/components/CareerMatchView";
+import { benchmarks, LEVEL_LABELS } from "@/lib/benchmarks";
 import { scoreAllRoles, getTargetRoleResult } from "@/lib/scoring";
 import {
   calculateGapHoursNeeded,
   getTotalWeekHours,
 } from "@/lib/roadmap";
 import type {
+  InterviewQuestion,
+  MilestoneQuizQuestion,
+  ReadinessHistoryEntry,
+  RoadmapTask,
+  RoadmapWeek,
   SkillLevelRecord,
   StoredRoadmap,
   UserProfile,
@@ -43,6 +56,14 @@ export const STORAGE_ROADMAP_KEY = "careercompass_roadmap";
 
 interface RoadmapViewProps {
   onGoToCareerMatch: () => void;
+}
+
+interface CelebrationState {
+  week: number;
+  oldReadiness: number;
+  newReadiness: number;
+  levelledUp: Array<{ name: string; from: number; to: number }>;
+  replanNotice?: string;
 }
 
 export function RoadmapView({ onGoToCareerMatch }: RoadmapViewProps) {
@@ -55,6 +76,39 @@ export function RoadmapView({ onGoToCareerMatch }: RoadmapViewProps) {
   const [isGenerating, setIsGenerating] = useState(false);
   const [errorMessage, setErrorMessage] = useState<string | null>(null);
   const [hydrated, setHydrated] = useState(false);
+
+  // Milestone quiz dialog state
+  const [quizWeek, setQuizWeek] = useState<RoadmapWeek | null>(null);
+  const [quizQuestions, setQuizQuestions] = useState<MilestoneQuizQuestion[]>(
+    []
+  );
+  const [quizIndex, setQuizIndex] = useState(0);
+  const [selectedOption, setSelectedOption] = useState<number | null>(null);
+  const [hasSubmittedAnswer, setHasSubmittedAnswer] = useState(false);
+  const [quizAnswers, setQuizAnswers] = useState<number[]>([]);
+  const [isLoadingQuizForWeek, setIsLoadingQuizForWeek] = useState<
+    number | null
+  >(null);
+  const [isGradingQuiz, setIsGradingQuiz] = useState(false);
+  const [quizError, setQuizError] = useState<string | null>(null);
+
+  // Fail toast & Pass celebration state
+  const [toastMessage, setToastMessage] = useState<string | null>(null);
+  const [celebration, setCelebration] = useState<CelebrationState | null>(null);
+
+  // Interview prep collapsible state per week
+  const [openInterviewWeeks, setOpenInterviewWeeks] = useState<
+    Record<number, boolean>
+  >({});
+  const [loadingInterviewWeek, setLoadingInterviewWeek] = useState<
+    number | null
+  >(null);
+  const [interviewErrorByWeek, setInterviewErrorByWeek] = useState<
+    Record<number, string>
+  >({});
+  const [shownAnswerKeys, setShownAnswerKeys] = useState<
+    Record<string, boolean>
+  >({});
 
   // Hydrate profile, skillLevels, and saved roadmap from localStorage
   useEffect(() => {
@@ -85,8 +139,10 @@ export function RoadmapView({ onGoToCareerMatch }: RoadmapViewProps) {
         ) {
           setRoadmap(parsedRoadmap);
           const firstIncomplete =
-            parsedRoadmap.weeks.find((w) => w.tasks.some((t) => !t.done)) ??
-            parsedRoadmap.weeks[0];
+            parsedRoadmap.weeks.find(
+              (w) =>
+                w.milestoneStatus !== "passed" || w.tasks.some((t) => !t.done)
+            ) ?? parsedRoadmap.weeks[0];
           if (firstIncomplete) {
             setExpandedWeeks({ [firstIncomplete.week]: true });
           }
@@ -182,6 +238,11 @@ export function RoadmapView({ onGoToCareerMatch }: RoadmapViewProps) {
     };
   }, [hydrated, profile, roadmap, isGenerating, errorMessage, generateRoadmap]);
 
+  function saveRoadmap(next: StoredRoadmap) {
+    localStorage.setItem(STORAGE_ROADMAP_KEY, JSON.stringify(next));
+    setRoadmap(next);
+  }
+
   function handleToggleWeek(weekNum: number) {
     setExpandedWeeks((prev) => ({
       ...prev,
@@ -200,7 +261,11 @@ export function RoadmapView({ onGoToCareerMatch }: RoadmapViewProps) {
       const allDone = updatedTasks.every((t) => t.done);
       let nextStatus = w.milestoneStatus;
       if (w.milestoneStatus !== "passed") {
-        nextStatus = allDone ? "ready" : "locked";
+        if (w.milestoneStatus === "failed") {
+          nextStatus = "failed";
+        } else {
+          nextStatus = allDone ? "ready" : "locked";
+        }
       }
       return {
         ...w,
@@ -209,13 +274,7 @@ export function RoadmapView({ onGoToCareerMatch }: RoadmapViewProps) {
       };
     });
 
-    const updatedRoadmap: StoredRoadmap = {
-      ...roadmap,
-      weeks: updatedWeeks,
-    };
-
-    localStorage.setItem(STORAGE_ROADMAP_KEY, JSON.stringify(updatedRoadmap));
-    setRoadmap(updatedRoadmap);
+    saveRoadmap({ ...roadmap, weeks: updatedWeeks });
   }
 
   function handleUpdateWeeksAndRegenerate(recommendedWeeks: number) {
@@ -227,6 +286,369 @@ export function RoadmapView({ onGoToCareerMatch }: RoadmapViewProps) {
     localStorage.setItem(STORAGE_PROFILE_KEY, JSON.stringify(updatedProfile));
     setProfile(updatedProfile);
     generateRoadmap(updatedProfile);
+  }
+
+  async function handleStartMilestoneQuiz(week: RoadmapWeek) {
+    setQuizError(null);
+    setToastMessage(null);
+    setCelebration(null);
+    setIsLoadingQuizForWeek(week.week);
+
+    try {
+      const res = await fetch("/api/milestone-quiz", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({
+          milestone: week.milestone,
+          skills: week.skills,
+          tasks: week.tasks.map((t) => t.title),
+        }),
+      });
+      const data = await res.json();
+      if (!res.ok) {
+        throw new Error(data.error || "Failed to generate milestone quiz.");
+      }
+
+      const qs = (data.questions || []) as MilestoneQuizQuestion[];
+      if (qs.length === 0) {
+        throw new Error("No quiz questions were returned.");
+      }
+
+      setQuizWeek(week);
+      setQuizQuestions(qs);
+      setQuizIndex(0);
+      setSelectedOption(null);
+      setHasSubmittedAnswer(false);
+      setQuizAnswers([]);
+    } catch (err) {
+      setErrorMessage(
+        err instanceof Error
+          ? err.message
+          : "Could not start the milestone quiz. Please try again."
+      );
+    } finally {
+      setIsLoadingQuizForWeek(null);
+    }
+  }
+
+  async function handleFinishQuiz(finalAnswers: number[]) {
+    if (!quizWeek || !roadmap || !profile) return;
+    setIsGradingQuiz(true);
+    setQuizError(null);
+
+    try {
+      let correctCount = 0;
+      const missedConcepts: string[] = [];
+
+      quizQuestions.forEach((q, idx) => {
+        if (finalAnswers[idx] === q.answer_index) {
+          correctCount += 1;
+        } else if (q.concept) {
+          missedConcepts.push(q.concept);
+        }
+      });
+
+      const uniqueMissed = Array.from(new Set(missedConcepts));
+
+      // FAIL PATH (< 2 of 3)
+      if (correctCount < 2) {
+        const currentWeekHours = getTotalWeekHours(quizWeek);
+        const spareHours = Math.max(2, roadmap.hoursPerWeek - currentWeekHours);
+
+        const res = await fetch("/api/remedial", {
+          method: "POST",
+          headers: { "Content-Type": "application/json" },
+          body: JSON.stringify({
+            milestone: quizWeek.milestone,
+            missedConcepts:
+              uniqueMissed.length > 0 ? uniqueMissed : [quizWeek.focus],
+            spareHours,
+          }),
+        });
+        const data = await res.json();
+        if (!res.ok) {
+          throw new Error(data.error || "Failed to generate remedial tasks.");
+        }
+
+        const remedialItems = (data.remedial_tasks || []) as Array<{
+          title: string;
+          hours: number;
+          concept: string;
+        }>;
+
+        const newRemedialTasks: RoadmapTask[] = remedialItems.map((item) => ({
+          title: item.title,
+          hours: item.hours,
+          resource_hint: `Remedial practice: ${item.concept}`,
+          done: false,
+          remedial: true,
+          concept: item.concept,
+        }));
+
+        const updatedWeeks = roadmap.weeks.map((w) => {
+          if (w.week !== quizWeek.week) return w;
+          return {
+            ...w,
+            tasks: [...w.tasks, ...newRemedialTasks],
+            milestoneStatus: "failed" as const,
+            quizScore: correctCount,
+            attempts: w.attempts + 1,
+          };
+        });
+
+        saveRoadmap({ ...roadmap, weeks: updatedWeeks });
+        setToastMessage(
+          `Not yet. We added short tasks on ${(uniqueMissed.length > 0 ? uniqueMissed : [quizWeek.focus]).join(", ")} to help you.`
+        );
+        setQuizWeek(null);
+        return;
+      }
+
+      // PASS PATH (2 or 3 of 3)
+      const oldReadiness = roleResult?.matchPct ?? 0;
+
+      const roleBenchmark = benchmarks.roles.find(
+        (r) => r.role.toLowerCase() === profile.targetRole.toLowerCase()
+      );
+      const requiredBySkill = new Map<string, number>();
+      if (roleBenchmark) {
+        for (const s of roleBenchmark.skills) {
+          requiredBySkill.set(s.name.toLowerCase(), s.required);
+        }
+      }
+
+      const updatedSkills = [...skillLevels];
+      const levelledUp: Array<{ name: string; from: number; to: number }> = [];
+
+      for (const skillName of quizWeek.skills) {
+        const key = skillName.trim().toLowerCase();
+        const reqLevel = requiredBySkill.get(key) ?? 4;
+        const existingIdx = updatedSkills.findIndex(
+          (s) => s.name.trim().toLowerCase() === key
+        );
+
+        if (existingIdx >= 0) {
+          const existing = updatedSkills[existingIdx];
+          const from = existing.verified_level;
+          const to = Math.min(reqLevel, from + 1);
+          const nextSources = Array.from(
+            new Set([...existing.sources, "milestone quiz" as const])
+          );
+          updatedSkills[existingIdx] = {
+            ...existing,
+            verified_level: to,
+            verified: true,
+            statusLabel: "Verified",
+            sources: nextSources,
+          };
+          if (to > from) {
+            levelledUp.push({ name: existing.name, from, to });
+          }
+        } else {
+          const to = Math.min(reqLevel, 1);
+          updatedSkills.push({
+            name: skillName,
+            claimed_level: to,
+            verified_level: to,
+            sources: ["milestone quiz"],
+            evidence: `Passed Week ${quizWeek.week} milestone quiz`,
+            verified: true,
+            statusLabel: "Verified",
+          });
+          levelledUp.push({ name: skillName, from: 0, to });
+        }
+      }
+
+      localStorage.setItem(STORAGE_SKILLS_KEY, JSON.stringify(updatedSkills));
+      setSkillLevels(updatedSkills);
+
+      const nextAllRoles = scoreAllRoles(updatedSkills);
+      const nextTargetResult = getTargetRoleResult(
+        nextAllRoles,
+        profile.targetRole
+      );
+      const newReadiness = nextTargetResult?.matchPct ?? oldReadiness;
+
+      // Push readiness history entry
+      try {
+        const rawHistory = localStorage.getItem(STORAGE_READINESS_HISTORY_KEY);
+        const existingHistory: ReadinessHistoryEntry[] = rawHistory
+          ? (JSON.parse(rawHistory) as ReadinessHistoryEntry[])
+          : [];
+        const nextHistory: ReadinessHistoryEntry[] = [
+          ...existingHistory,
+          {
+            role: profile.targetRole,
+            matchPct: newReadiness,
+            time: new Date().toISOString(),
+          },
+        ];
+        localStorage.setItem(
+          STORAGE_READINESS_HISTORY_KEY,
+          JSON.stringify(nextHistory)
+        );
+      } catch {
+        // Ignore history storage errors
+      }
+
+      // Mark current week passed
+      const weeksWithPass = roadmap.weeks.map((w) => {
+        if (w.week !== quizWeek.week) return w;
+        return {
+          ...w,
+          milestoneStatus: "passed" as const,
+          quizScore: correctCount,
+          attempts: w.attempts + 1,
+        };
+      });
+
+      const finishedOrEarlier = weeksWithPass.filter(
+        (w) => w.week <= quizWeek.week || w.milestoneStatus === "passed"
+      );
+      const remainingUnfinished = weeksWithPass.filter(
+        (w) => w.week > quizWeek.week && w.milestoneStatus !== "passed"
+      );
+
+      let finalWeeks = weeksWithPass;
+      let replanNotice: string | undefined;
+
+      if (remainingUnfinished.length > 0) {
+        try {
+          const replanRes = await fetch("/api/roadmap", {
+            method: "POST",
+            headers: { "Content-Type": "application/json" },
+            body: JSON.stringify({
+              targetRole: profile.targetRole,
+              skillLevels: updatedSkills.map((s) => ({
+                name: s.name,
+                verified_level: s.verified_level,
+                verified: s.verified,
+              })),
+              gaps: (nextTargetResult?.gaps ?? []).map((g) => ({
+                name: g.name,
+                current: g.current,
+                required: g.required,
+                weight: g.weight,
+              })),
+              hoursPerWeek: roadmap.hoursPerWeek,
+              targetWeeks: remainingUnfinished.length,
+              startWeek: quizWeek.week + 1,
+            }),
+          });
+          const replanData = await replanRes.json();
+          if (!replanRes.ok) {
+            throw new Error(replanData.error || "Re-plan failed.");
+          }
+
+          const replannedWeeks = (
+            (replanData.weeks || []) as RoadmapWeek[]
+          ).map((w) => ({
+            ...w,
+            replannedNote: `Re-planned after Week ${quizWeek.week}`,
+          }));
+
+          finalWeeks = [...finishedOrEarlier, ...replannedWeeks].sort(
+            (a, b) => a.week - b.week
+          );
+        } catch {
+          replanNotice =
+            "Could not re-plan remaining weeks right now; kept your existing plan.";
+        }
+      }
+
+      saveRoadmap({ ...roadmap, weeks: finalWeeks });
+      const nextWeek = finalWeeks.find((w) => w.week === quizWeek.week + 1);
+      if (nextWeek) {
+        setExpandedWeeks({ [nextWeek.week]: true });
+      }
+
+      setCelebration({
+        week: quizWeek.week,
+        oldReadiness,
+        newReadiness,
+        levelledUp,
+        replanNotice,
+      });
+      setQuizWeek(null);
+    } catch (err) {
+      setQuizError(
+        err instanceof Error
+          ? err.message
+          : "Something went wrong while grading the quiz."
+      );
+    } finally {
+      setIsGradingQuiz(false);
+    }
+  }
+
+  function handleNextQuizStep() {
+    if (selectedOption === null) return;
+    const updated = [...quizAnswers, selectedOption];
+    setQuizAnswers(updated);
+
+    if (quizIndex + 1 < quizQuestions.length) {
+      setQuizIndex(quizIndex + 1);
+      setSelectedOption(null);
+      setHasSubmittedAnswer(false);
+      return;
+    }
+
+    handleFinishQuiz(updated);
+  }
+
+  async function handleToggleInterviewPrep(week: RoadmapWeek) {
+    const isCurrentlyOpen = Boolean(openInterviewWeeks[week.week]);
+    if (isCurrentlyOpen) {
+      setOpenInterviewWeeks((prev) => ({ ...prev, [week.week]: false }));
+      return;
+    }
+
+    setOpenInterviewWeeks((prev) => ({ ...prev, [week.week]: true }));
+
+    if (week.interviewQuestions && week.interviewQuestions.length > 0) {
+      return;
+    }
+
+    if (!profile || !roadmap) return;
+    setLoadingInterviewWeek(week.week);
+    setInterviewErrorByWeek((prev) => {
+      const next = { ...prev };
+      delete next[week.week];
+      return next;
+    });
+
+    try {
+      const res = await fetch("/api/interview-questions", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({
+          role: profile.targetRole,
+          milestone: week.milestone,
+        }),
+      });
+      const data = await res.json();
+      if (!res.ok) {
+        throw new Error(
+          data.error || "Failed to generate interview questions."
+        );
+      }
+
+      const questions = (data.questions || []) as InterviewQuestion[];
+      const updatedWeeks = roadmap.weeks.map((w) =>
+        w.week === week.week ? { ...w, interviewQuestions: questions } : w
+      );
+      saveRoadmap({ ...roadmap, weeks: updatedWeeks });
+    } catch (err) {
+      setInterviewErrorByWeek((prev) => ({
+        ...prev,
+        [week.week]:
+          err instanceof Error
+            ? err.message
+            : "Could not load interview questions.",
+      }));
+    } finally {
+      setLoadingInterviewWeek(null);
+    }
   }
 
   if (!hydrated || !profile) {
@@ -273,8 +695,15 @@ export function RoadmapView({ onGoToCareerMatch }: RoadmapViewProps) {
   const recommendedWeeks = Math.ceil(neededHours / profile.hoursPerWeek);
 
   const currentWeekNumber =
-    roadmap?.weeks.find((w) => w.tasks.some((t) => !t.done))?.week ??
-    roadmap?.weeks[0]?.week;
+    roadmap?.weeks.find(
+      (w) => w.milestoneStatus !== "passed" || w.tasks.some((t) => !t.done)
+    )?.week ?? roadmap?.weeks[0]?.week;
+
+  const activeQuizQuestion = quizQuestions[quizIndex];
+  const quizProgress =
+    quizQuestions.length > 0
+      ? ((quizIndex + 1) / quizQuestions.length) * 100
+      : 0;
 
   return (
     <div className="max-w-4xl mx-auto space-y-6">
@@ -321,6 +750,69 @@ export function RoadmapView({ onGoToCareerMatch }: RoadmapViewProps) {
         </Button>
       </div>
 
+      {/* Remedial Toast */}
+      {toastMessage && (
+        <div className="flex items-start justify-between gap-3 rounded-lg border border-orange-300 bg-orange-50 p-4 text-sm text-orange-900">
+          <div className="flex items-start gap-2.5">
+            <AlertTriangle className="h-5 w-5 shrink-0 text-orange-600 mt-0.5" />
+            <p className="font-medium">{toastMessage}</p>
+          </div>
+          <button
+            type="button"
+            onClick={() => setToastMessage(null)}
+            className="text-orange-700 hover:text-orange-900 cursor-pointer"
+          >
+            <X className="h-4 w-4" />
+          </button>
+        </div>
+      )}
+
+      {/* Celebration Card */}
+      {celebration && (
+        <Card className="border-emerald-300 bg-emerald-50/70 shadow-xs">
+          <CardHeader className="pb-2">
+            <div className="flex items-start justify-between gap-2">
+              <CardTitle className="text-base flex items-center gap-2 text-emerald-900">
+                <PartyPopper className="h-5 w-5 text-emerald-600" />
+                Milestone passed! Readiness {celebration.oldReadiness}% →{" "}
+                {celebration.newReadiness}%
+              </CardTitle>
+              <button
+                type="button"
+                onClick={() => setCelebration(null)}
+                className="text-emerald-700 hover:text-emerald-900 cursor-pointer"
+              >
+                <X className="h-4 w-4" />
+              </button>
+            </div>
+            <CardDescription className="text-emerald-800">
+              Week {celebration.week} milestone verified and saved to your
+              profile.
+            </CardDescription>
+          </CardHeader>
+          <CardContent className="space-y-2 text-sm">
+            {celebration.levelledUp.length > 0 && (
+              <div className="flex flex-wrap gap-2">
+                {celebration.levelledUp.map((s) => (
+                  <Badge
+                    key={s.name}
+                    className="bg-emerald-600 text-white text-xs"
+                  >
+                    {s.name}: Level {s.from} ({LEVEL_LABELS[s.from]}) →{" "}
+                    {s.to} ({LEVEL_LABELS[s.to]})
+                  </Badge>
+                ))}
+              </div>
+            )}
+            {celebration.replanNotice && (
+              <p className="text-xs text-amber-800">
+                {celebration.replanNotice}
+              </p>
+            )}
+          </CardContent>
+        </Card>
+      )}
+
       {/* Hours Warning Card */}
       {showHoursWarning && (
         <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-4 rounded-lg border border-amber-300 bg-amber-50 p-4 text-sm text-amber-900">
@@ -352,7 +844,7 @@ export function RoadmapView({ onGoToCareerMatch }: RoadmapViewProps) {
           <div className="flex items-start gap-3">
             <AlertCircle className="h-5 w-5 shrink-0 text-red-600 mt-0.5" />
             <div>
-              <p className="font-medium">Could not generate roadmap</p>
+              <p className="font-medium">Something went wrong</p>
               <p>{errorMessage}</p>
             </div>
           </div>
@@ -360,9 +852,9 @@ export function RoadmapView({ onGoToCareerMatch }: RoadmapViewProps) {
             type="button"
             size="sm"
             variant="outline"
-            onClick={() => generateRoadmap(profile)}
+            onClick={() => setErrorMessage(null)}
           >
-            Retry
+            Dismiss
           </Button>
         </div>
       )}
@@ -395,20 +887,25 @@ export function RoadmapView({ onGoToCareerMatch }: RoadmapViewProps) {
             const completedCount = week.tasks.filter((t) => t.done).length;
             const allTasksDone =
               week.tasks.length > 0 && completedCount === week.tasks.length;
+            const canTakeQuiz =
+              (week.milestoneStatus === "ready" ||
+                week.milestoneStatus === "failed") &&
+              allTasksDone;
+            const isInterviewOpen = Boolean(openInterviewWeeks[week.week]);
 
             return (
               <div key={week.week} className="relative">
                 {/* Timeline dot */}
                 <span
                   className={`absolute -left-6 top-5 flex h-5 w-5 items-center justify-center rounded-full border-2 ${
-                    week.milestoneStatus === "passed" || allTasksDone
+                    week.milestoneStatus === "passed"
                       ? "border-emerald-600 bg-emerald-600 text-white"
                       : isCurrent
                         ? "border-indigo-600 bg-indigo-600 text-white"
                         : "border-indigo-200 bg-white"
                   }`}
                 >
-                  {(week.milestoneStatus === "passed" || allTasksDone) && (
+                  {week.milestoneStatus === "passed" && (
                     <CheckCircle2 className="h-3 w-3" />
                   )}
                 </span>
@@ -441,6 +938,14 @@ export function RoadmapView({ onGoToCareerMatch }: RoadmapViewProps) {
                               Current
                             </Badge>
                           )}
+                          {week.replannedNote && (
+                            <Badge
+                              variant="secondary"
+                              className="bg-indigo-50 text-indigo-700 border border-indigo-200 text-xs"
+                            >
+                              {week.replannedNote}
+                            </Badge>
+                          )}
                           <CardTitle className="text-base">
                             {week.focus}
                           </CardTitle>
@@ -460,6 +965,11 @@ export function RoadmapView({ onGoToCareerMatch }: RoadmapViewProps) {
                               className="bg-amber-50 text-amber-800 border border-amber-200 text-xs"
                             >
                               Scaled to fit
+                            </Badge>
+                          )}
+                          {week.milestoneStatus === "passed" && (
+                            <Badge className="bg-emerald-600 text-white text-xs">
+                              Passed ({week.quizScore ?? 0}/3)
                             </Badge>
                           )}
                           <Badge
@@ -497,7 +1007,9 @@ export function RoadmapView({ onGoToCareerMatch }: RoadmapViewProps) {
                             className={`flex items-start gap-3 rounded-lg border p-3 cursor-pointer transition-colors ${
                               task.done
                                 ? "border-emerald-200 bg-emerald-50/40"
-                                : "border-border hover:bg-slate-50"
+                                : task.remedial
+                                  ? "border-orange-200 bg-orange-50/30 hover:bg-orange-50/60"
+                                  : "border-border hover:bg-slate-50"
                             }`}
                           >
                             <input
@@ -508,15 +1020,22 @@ export function RoadmapView({ onGoToCareerMatch }: RoadmapViewProps) {
                             />
                             <div className="flex-1 space-y-1">
                               <div className="flex items-start justify-between gap-2">
-                                <span
-                                  className={`text-sm font-medium ${
-                                    task.done
-                                      ? "line-through text-muted-foreground"
-                                      : "text-foreground"
-                                  }`}
-                                >
-                                  {task.title}
-                                </span>
+                                <div className="flex items-center gap-2 flex-wrap">
+                                  <span
+                                    className={`text-sm font-medium ${
+                                      task.done
+                                        ? "line-through text-muted-foreground"
+                                        : "text-foreground"
+                                    }`}
+                                  >
+                                    {task.title}
+                                  </span>
+                                  {task.remedial && (
+                                    <Badge className="bg-orange-100 text-orange-800 border border-orange-200 text-xs">
+                                      Remedial
+                                    </Badge>
+                                  )}
+                                </div>
                                 <Badge
                                   variant="outline"
                                   className="text-xs shrink-0"
@@ -536,14 +1055,24 @@ export function RoadmapView({ onGoToCareerMatch }: RoadmapViewProps) {
                       {/* Milestone */}
                       <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3 rounded-lg border border-indigo-100 bg-indigo-50/40 p-3.5">
                         <div className="space-y-1">
-                          <div className="flex items-center gap-2">
+                          <div className="flex items-center gap-2 flex-wrap">
                             <Sparkles className="h-4 w-4 text-indigo-600" />
                             <span className="text-xs font-semibold uppercase tracking-wide text-indigo-700">
                               Week {week.week} Milestone
                             </span>
-                            {week.milestoneStatus === "ready" && (
+                            {week.milestoneStatus === "passed" && (
                               <Badge className="bg-emerald-600 text-white text-xs">
+                                Passed ({week.quizScore ?? 0}/3)
+                              </Badge>
+                            )}
+                            {week.milestoneStatus === "ready" && (
+                              <Badge className="bg-indigo-600 text-white text-xs">
                                 Ready for quiz
+                              </Badge>
+                            )}
+                            {week.milestoneStatus === "failed" && (
+                              <Badge className="bg-orange-100 text-orange-800 border border-orange-200 text-xs">
+                                Retry needed (attempts: {week.attempts})
                               </Badge>
                             )}
                             {week.milestoneStatus === "locked" && (
@@ -559,18 +1088,129 @@ export function RoadmapView({ onGoToCareerMatch }: RoadmapViewProps) {
                           <p className="text-sm text-foreground">
                             {week.milestone}
                           </p>
+                          {week.milestoneStatus === "failed" && !allTasksDone && (
+                            <p className="text-xs text-orange-700">
+                              Tick the remedial tasks above to unlock your quiz
+                              retry.
+                            </p>
+                          )}
                         </div>
 
-                        <Button
+                        {week.milestoneStatus !== "passed" && (
+                          <Button
+                            type="button"
+                            size="sm"
+                            disabled={
+                              !canTakeQuiz || isLoadingQuizForWeek === week.week
+                            }
+                            onClick={() => handleStartMilestoneQuiz(week)}
+                            className="bg-indigo-600 hover:bg-indigo-700 text-white shrink-0"
+                          >
+                            {isLoadingQuizForWeek === week.week ? (
+                              <>
+                                <Loader2 className="mr-2 h-4 w-4 animate-spin" />
+                                Loading quiz...
+                              </>
+                            ) : (
+                              "Take milestone quiz"
+                            )}
+                          </Button>
+                        )}
+                      </div>
+
+                      {/* Interview Prep Collapsible */}
+                      <div className="rounded-lg border border-border bg-slate-50/60">
+                        <button
                           type="button"
-                          size="sm"
-                          disabled
-                          variant="outline"
-                          className="shrink-0"
-                          title="Milestone quizzes are coming next"
+                          onClick={() => handleToggleInterviewPrep(week)}
+                          className="w-full flex items-center justify-between px-3.5 py-2.5 text-sm font-medium text-foreground hover:bg-slate-100/70 rounded-lg cursor-pointer"
                         >
-                          Take milestone quiz (Coming next)
-                        </Button>
+                          <span className="flex items-center gap-2">
+                            <MessageSquare className="h-4 w-4 text-indigo-600" />
+                            Interview questions
+                          </span>
+                          {isInterviewOpen ? (
+                            <ChevronDown className="h-4 w-4 text-muted-foreground" />
+                          ) : (
+                            <ChevronRight className="h-4 w-4 text-muted-foreground" />
+                          )}
+                        </button>
+
+                        {isInterviewOpen && (
+                          <div className="px-3.5 pb-3.5 pt-1 space-y-3 border-t border-border">
+                            {loadingInterviewWeek === week.week && (
+                              <div className="flex items-center gap-2 py-3 text-sm text-muted-foreground">
+                                <Loader2 className="h-4 w-4 animate-spin text-indigo-600" />
+                                Generating interview questions...
+                              </div>
+                            )}
+
+                            {interviewErrorByWeek[week.week] && (
+                              <p className="text-xs text-red-700 py-2">
+                                {interviewErrorByWeek[week.week]}
+                              </p>
+                            )}
+
+                            {week.interviewQuestions &&
+                              week.interviewQuestions.map((iq, qIdx) => {
+                                const ansKey = `${week.week}-${qIdx}`;
+                                const isShown = Boolean(
+                                  shownAnswerKeys[ansKey]
+                                );
+                                return (
+                                  <div
+                                    key={qIdx}
+                                    className="rounded-md border border-border bg-white p-3 space-y-2"
+                                  >
+                                    <div className="flex items-center gap-2 flex-wrap">
+                                      <Badge
+                                        variant={
+                                          iq.type === "technical"
+                                            ? "default"
+                                            : "secondary"
+                                        }
+                                        className={
+                                          iq.type === "technical"
+                                            ? "bg-indigo-600 text-white text-xs capitalize"
+                                            : "bg-slate-200 text-slate-800 text-xs capitalize"
+                                        }
+                                      >
+                                        {iq.type}
+                                      </Badge>
+                                      <Badge
+                                        variant="outline"
+                                        className="text-xs"
+                                      >
+                                        {iq.topic}
+                                      </Badge>
+                                    </div>
+                                    <p className="text-sm font-medium text-foreground">
+                                      {iq.question}
+                                    </p>
+                                    <button
+                                      type="button"
+                                      onClick={() =>
+                                        setShownAnswerKeys((prev) => ({
+                                          ...prev,
+                                          [ansKey]: !prev[ansKey],
+                                        }))
+                                      }
+                                      className="text-xs font-medium text-indigo-600 hover:text-indigo-800 cursor-pointer"
+                                    >
+                                      {isShown
+                                        ? "Hide what a good answer covers"
+                                        : "Show what a good answer covers"}
+                                    </button>
+                                    {isShown && (
+                                      <p className="text-xs text-muted-foreground rounded bg-indigo-50/50 border border-indigo-100 p-2.5">
+                                        {iq.what_a_good_answer_covers}
+                                      </p>
+                                    )}
+                                  </div>
+                                );
+                              })}
+                          </div>
+                        )}
                       </div>
                     </CardContent>
                   )}
@@ -578,6 +1218,139 @@ export function RoadmapView({ onGoToCareerMatch }: RoadmapViewProps) {
               </div>
             );
           })}
+        </div>
+      )}
+
+      {/* Milestone Quiz Dialog */}
+      {quizWeek && activeQuizQuestion && (
+        <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/50 p-4">
+          <Card className="w-full max-w-xl bg-white shadow-lg border-border">
+            <CardHeader className="space-y-3">
+              <div className="flex items-center justify-between gap-2">
+                <div className="flex items-center gap-2">
+                  <Badge className="bg-indigo-600 text-white">
+                    Week {quizWeek.week} Quiz
+                  </Badge>
+                  <Badge variant="outline">{activeQuizQuestion.concept}</Badge>
+                </div>
+                <div className="flex items-center gap-3">
+                  <span className="text-xs font-medium text-muted-foreground">
+                    Question {quizIndex + 1} of {quizQuestions.length}
+                  </span>
+                  <button
+                    type="button"
+                    disabled={isGradingQuiz}
+                    onClick={() => setQuizWeek(null)}
+                    className="text-muted-foreground hover:text-foreground cursor-pointer"
+                  >
+                    <X className="h-4 w-4" />
+                  </button>
+                </div>
+              </div>
+              <Progress value={quizProgress} className="w-full" />
+              <CardTitle className="text-base leading-snug pt-1">
+                {activeQuizQuestion.question}
+              </CardTitle>
+            </CardHeader>
+
+            <CardContent className="space-y-2.5">
+              {quizError && (
+                <div className="rounded-md border border-red-200 bg-red-50 p-3 text-xs text-red-800">
+                  {quizError}
+                </div>
+              )}
+
+              {activeQuizQuestion.options.map((option, idx) => {
+                const isSelected = selectedOption === idx;
+                const isCorrect = idx === activeQuizQuestion.answer_index;
+
+                let style =
+                  "border-border hover:border-indigo-300 hover:bg-indigo-50/40";
+                if (hasSubmittedAnswer) {
+                  if (isCorrect) {
+                    style =
+                      "border-emerald-500 bg-emerald-50 text-emerald-900";
+                  } else if (isSelected && !isCorrect) {
+                    style = "border-red-400 bg-red-50 text-red-900";
+                  } else {
+                    style = "border-border opacity-60";
+                  }
+                } else if (isSelected) {
+                  style =
+                    "border-indigo-600 bg-indigo-50 text-indigo-950 ring-1 ring-indigo-600";
+                }
+
+                return (
+                  <button
+                    key={idx}
+                    type="button"
+                    disabled={hasSubmittedAnswer || isGradingQuiz}
+                    onClick={() => setSelectedOption(idx)}
+                    className={`w-full text-left rounded-lg border p-3 text-sm transition-colors cursor-pointer disabled:cursor-default ${style}`}
+                  >
+                    <span className="font-semibold mr-2">
+                      {String.fromCharCode(65 + idx)}.
+                    </span>
+                    {option}
+                  </button>
+                );
+              })}
+
+              {hasSubmittedAnswer && (
+                <div
+                  className={`mt-3 rounded-lg border p-3 text-sm ${
+                    selectedOption === activeQuizQuestion.answer_index
+                      ? "border-emerald-200 bg-emerald-50 text-emerald-900"
+                      : "border-amber-200 bg-amber-50 text-amber-900"
+                  }`}
+                >
+                  <p className="font-medium mb-1">
+                    {selectedOption === activeQuizQuestion.answer_index
+                      ? "Correct!"
+                      : "Not quite."}
+                  </p>
+                  <p className="text-xs">{activeQuizQuestion.explanation}</p>
+                </div>
+              )}
+            </CardContent>
+
+            <CardFooter className="flex justify-end border-t border-border pt-4">
+              {!hasSubmittedAnswer ? (
+                <Button
+                  type="button"
+                  disabled={selectedOption === null}
+                  onClick={() => setHasSubmittedAnswer(true)}
+                  className="bg-indigo-600 hover:bg-indigo-700 text-white"
+                >
+                  Submit Answer
+                </Button>
+              ) : (
+                <Button
+                  type="button"
+                  disabled={isGradingQuiz}
+                  onClick={handleNextQuizStep}
+                  className="bg-indigo-600 hover:bg-indigo-700 text-white"
+                >
+                  {isGradingQuiz ? (
+                    <>
+                      <Loader2 className="mr-2 h-4 w-4 animate-spin" />
+                      Saving & Updating Plan...
+                    </>
+                  ) : quizIndex + 1 < quizQuestions.length ? (
+                    <>
+                      Next Question
+                      <ArrowRight className="ml-2 h-4 w-4" />
+                    </>
+                  ) : (
+                    <>
+                      Finish Quiz
+                      <ArrowRight className="ml-2 h-4 w-4" />
+                    </>
+                  )}
+                </Button>
+              )}
+            </CardFooter>
+          </Card>
         </div>
       )}
     </div>

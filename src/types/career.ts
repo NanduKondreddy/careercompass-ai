@@ -1,6 +1,6 @@
 export type ExperienceLevel = "Beginner" | "Intermediate" | "Advanced";
 
-export type SkillSource = "resume" | "GitHub" | "typed";
+export type SkillSource = "resume" | "GitHub" | "typed" | "milestone quiz";
 
 export interface UserProfile {
   name: string;
@@ -118,6 +118,23 @@ export interface RoadmapTask {
   hours: number;
   resource_hint: string;
   done: boolean;
+  remedial?: boolean;
+  concept?: string;
+}
+
+export interface MilestoneQuizQuestion {
+  question: string;
+  options: string[];
+  answer_index: number;
+  explanation: string;
+  concept: string;
+}
+
+export interface InterviewQuestion {
+  type: "technical" | "behavioral";
+  topic: string;
+  question: string;
+  what_a_good_answer_covers: string;
 }
 
 export interface RoadmapWeek {
@@ -128,8 +145,10 @@ export interface RoadmapWeek {
   milestone: string;
   milestoneStatus: MilestoneStatus;
   scaledDown?: boolean;
+  replannedNote?: string;
   quizScore?: number;
   attempts: number;
+  interviewQuestions?: InterviewQuestion[];
 }
 
 export interface StoredRoadmap {

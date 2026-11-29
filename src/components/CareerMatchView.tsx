@@ -84,6 +84,7 @@ export function CareerMatchView({ onGoToRoadmap }: CareerMatchViewProps) {
     ReadinessHistoryEntry[]
   >([]);
   const [milestonesDone, setMilestonesDone] = useState(0);
+  const [quizzesPassed, setQuizzesPassed] = useState(0);
   const [isLoadingReasons, setIsLoadingReasons] = useState(false);
   const [reasonsError, setReasonsError] = useState<string | null>(null);
   const [hydrated, setHydrated] = useState(false);
@@ -115,7 +116,9 @@ export function CareerMatchView({ onGoToRoadmap }: CareerMatchViewProps) {
         }
         if (rawRoadmap) {
           const parsedRoadmap = JSON.parse(rawRoadmap) as StoredRoadmap;
-          setMilestonesDone(countMilestonesDone(parsedRoadmap));
+          const passedCount = countMilestonesDone(parsedRoadmap);
+          setMilestonesDone(passedCount);
+          setQuizzesPassed(passedCount);
         }
       } catch {
         // Ignore malformed localStorage entries
@@ -365,7 +368,7 @@ export function CareerMatchView({ onGoToRoadmap }: CareerMatchViewProps) {
                 <div className="rounded-md bg-slate-50 p-2.5 border border-border">
                   <p className="text-muted-foreground">Quizzes passed</p>
                   <p className="text-base font-semibold text-foreground mt-0.5">
-                    0
+                    {quizzesPassed}
                   </p>
                 </div>
               </div>

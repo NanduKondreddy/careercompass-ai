@@ -29,6 +29,7 @@ const RequestSchema = z.object({
     .default([]),
   hoursPerWeek: z.number().min(1).max(80),
   targetWeeks: z.number().int().min(1).max(104),
+  startWeek: z.number().int().min(1).optional().default(1),
 });
 
 const RoadmapResponseSchema = z.object({
@@ -100,8 +101,14 @@ export async function POST(request: Request) {
       );
     }
 
-    const { targetRole, skillLevels, gaps, hoursPerWeek, targetWeeks } =
-      parsed.data;
+    const {
+      targetRole,
+      skillLevels,
+      gaps,
+      hoursPerWeek,
+      targetWeeks,
+      startWeek,
+    } = parsed.data;
 
     if (targetRole === "Not sure") {
       return NextResponse.json(
@@ -165,7 +172,7 @@ export async function POST(request: Request) {
       );
 
       return {
-        week: w.week || idx + 1,
+        week: startWeek + idx,
         focus: w.focus,
         skills: validSkills,
         tasks,
