@@ -79,3 +79,34 @@ export interface BenchmarksData {
   levels: Record<string, string>;
   roles: BenchmarkRole[];
 }
+
+export interface RoleSkillGap {
+  name: string;
+  weight: number;
+  required: number;
+  current: number;
+  gapScore: number;
+  verified: boolean;
+  statusLabel: "Verified" | "Claimed, not verified" | "Not started";
+}
+
+export interface RoleMatchResult {
+  role: string;
+  matchPct: number;
+  gaps: RoleSkillGap[];
+  strengths: RoleSkillGap[];
+  allSkills: RoleSkillGap[];
+}
+
+export interface CareerReason {
+  role: string;
+  why_it_fits: string;
+  first_step: string;
+  starter_project: string;
+}
+
+export interface ReadinessHistoryEntry {
+  role: string;
+  matchPct: number;
+  time: string;
+}

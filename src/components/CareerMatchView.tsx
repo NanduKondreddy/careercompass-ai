@@ -1,0 +1,738 @@
+"use client";
+
+import { useState, useEffect, useMemo, useCallback } from "react";
+import {
+  BarChart,
+  Bar,
+  XAxis,
+  YAxis,
+  CartesianGrid,
+  Tooltip,
+  Legend,
+  ResponsiveContainer,
+  LineChart,
+  Line,
+} from "recharts";
+import {
+  Target,
+  Sparkles,
+  Loader2,
+  AlertCircle,
+  CheckCircle2,
+  ArrowRight,
+  ShieldCheck,
+  ShieldAlert,
+  TrendingUp,
+  Award,
+  BookOpen,
+} from "lucide-react";
+import { Button } from "@/components/ui/button";
+import {
+  Card,
+  CardContent,
+  CardDescription,
+  CardHeader,
+  CardTitle,
+} from "@/components/ui/card";
+import { Badge } from "@/components/ui/badge";
+import { Progress } from "@/components/ui/progress";
+import {
+  STORAGE_PROFILE_KEY,
+  STORAGE_SKILLS_KEY,
+} from "@/components/OnboardingFlow";
+import { LEVEL_LABELS } from "@/lib/benchmarks";
+import { scoreAllRoles, getTargetRoleResult } from "@/lib/scoring";
+import type {
+  CareerReason,
+  ReadinessHistoryEntry,
+  SkillLevelRecord,
+  UserProfile,
+} from "@/types/career";
+
+export const STORAGE_CAREER_REASONS_KEY = "careercompass_career_reasons";
+export const STORAGE_READINESS_HISTORY_KEY = "careercompass_readiness_history";
+
+interface CareerMatchViewProps {
+  onGoToRoadmap: () => void;
+}
+
+interface CachedReasons {
+  version?: number;
+  signature: string;
+  roles: CareerReason[];
+}
+
+const CAREER_REASONS_CACHE_VERSION = 2;
+
+function formatHistoryTime(iso: string): string {
+  try {
+    const date = new Date(iso);
+    return date.toLocaleTimeString([], { hour: "2-digit", minute: "2-digit" });
+  } catch {
+    return iso;
+  }
+}
+
+export function CareerMatchView({ onGoToRoadmap }: CareerMatchViewProps) {
+  const [profile, setProfile] = useState<UserProfile | null>(null);
+  const [skillLevels, setSkillLevels] = useState<SkillLevelRecord[]>([]);
+  const [careerReasons, setCareerReasons] = useState<CareerReason[]>([]);
+  const [readinessHistory, setReadinessHistory] = useState<
+    ReadinessHistoryEntry[]
+  >([]);
+  const [isLoadingReasons, setIsLoadingReasons] = useState(false);
+  const [reasonsError, setReasonsError] = useState<string | null>(null);
+  const [hydrated, setHydrated] = useState(false);
+
+  // Hydrate profile, skillLevels, and readiness history from localStorage
+  useEffect(() => {
+    let cancelled = false;
+    queueMicrotask(() => {
+      if (cancelled) return;
+      try {
+        const rawProfile = localStorage.getItem(STORAGE_PROFILE_KEY);
+        const rawSkills = localStorage.getItem(STORAGE_SKILLS_KEY);
+        const rawHistory = localStorage.getItem(STORAGE_READINESS_HISTORY_KEY);
+
+        if (rawProfile) {
+          setProfile(JSON.parse(rawProfile) as UserProfile);
+        }
+        if (rawSkills) {
+          setSkillLevels(JSON.parse(rawSkills) as SkillLevelRecord[]);
+        }
+        if (rawHistory) {
+          const parsedHistory = JSON.parse(
+            rawHistory
+          ) as ReadinessHistoryEntry[];
+          if (Array.isArray(parsedHistory)) {
+            setReadinessHistory(parsedHistory);
+          }
+        }
+      } catch {
+        // Ignore malformed localStorage entries
+      } finally {
+        setHydrated(true);
+      }
+    });
+    return () => {
+      cancelled = true;
+    };
+  }, []);
+
+  const roleResults = useMemo(
+    () => scoreAllRoles(skillLevels),
+    [skillLevels]
+  );
+
+  const activeRoleResult = useMemo(
+    () =>
+      profile
+        ? getTargetRoleResult(roleResults, profile.targetRole)
+        : roleResults[0],
+    [roleResults, profile]
+  );
+
+  // Record readiness history on first load or when role / matchPct changes
+  useEffect(() => {
+    if (!hydrated || !profile || !activeRoleResult) return;
+
+    let cancelled = false;
+    queueMicrotask(() => {
+      if (cancelled) return;
+      try {
+        const rawHistory = localStorage.getItem(STORAGE_READINESS_HISTORY_KEY);
+        const existing: ReadinessHistoryEntry[] = rawHistory
+          ? (JSON.parse(rawHistory) as ReadinessHistoryEntry[])
+          : [];
+
+        const latest = existing[existing.length - 1];
+        const hasChanged =
+          !latest ||
+          latest.role !== activeRoleResult.role ||
+          latest.matchPct !== activeRoleResult.matchPct;
+
+        if (hasChanged) {
+          const nextEntry: ReadinessHistoryEntry = {
+            role: activeRoleResult.role,
+            matchPct: activeRoleResult.matchPct,
+            time: new Date().toISOString(),
+          };
+          const updated = [...existing, nextEntry];
+          localStorage.setItem(
+            STORAGE_READINESS_HISTORY_KEY,
+            JSON.stringify(updated)
+          );
+          setReadinessHistory(updated);
+        }
+      } catch {
+        // Ignore storage errors
+      }
+    });
+
+    return () => {
+      cancelled = true;
+    };
+  }, [hydrated, profile, activeRoleResult]);
+
+  // Fetch or load cached career reasons when targetRole === "Not sure"
+  useEffect(() => {
+    if (!hydrated || !profile || profile.targetRole !== "Not sure") return;
+    if (roleResults.length === 0) return;
+
+    const top3 = roleResults
+      .slice(0, 3)
+      .map((r) => ({ role: r.role, matchPct: r.matchPct }));
+    const signature = JSON.stringify({
+      top3,
+      education: profile.education,
+      interests: profile.interests,
+    });
+
+    let cancelled = false;
+
+    async function loadReasons() {
+      try {
+        const cachedRaw = localStorage.getItem(STORAGE_CAREER_REASONS_KEY);
+        if (cachedRaw) {
+          const cached = JSON.parse(cachedRaw) as CachedReasons;
+          if (
+            cached.version === CAREER_REASONS_CACHE_VERSION &&
+            cached.signature === signature &&
+            Array.isArray(cached.roles)
+          ) {
+            if (!cancelled) setCareerReasons(cached.roles);
+            return;
+          }
+          localStorage.removeItem(STORAGE_CAREER_REASONS_KEY);
+        }
+      } catch {
+        // Ignore cache parse error
+      }
+
+      if (!cancelled) {
+        setIsLoadingReasons(true);
+        setReasonsError(null);
+      }
+
+      try {
+        const res = await fetch("/api/career-reasons", {
+          method: "POST",
+          headers: { "Content-Type": "application/json" },
+          body: JSON.stringify({
+            education: profile?.education ?? "",
+            interests: profile?.interests ?? [],
+            skillLevels: skillLevels.map((s) => ({
+              name: s.name,
+              verified_level: s.verified_level,
+              verified: s.verified,
+            })),
+            topRoles: top3,
+          }),
+        });
+
+        const data = await res.json();
+        if (!res.ok) {
+          throw new Error(
+            data.error || "Failed to generate career recommendations."
+          );
+        }
+
+        const roles = (data.roles || []) as CareerReason[];
+        if (!cancelled) {
+          setCareerReasons(roles);
+          localStorage.setItem(
+            STORAGE_CAREER_REASONS_KEY,
+            JSON.stringify({
+              version: CAREER_REASONS_CACHE_VERSION,
+              signature,
+              roles,
+            } satisfies CachedReasons)
+          );
+        }
+      } catch (err) {
+        if (!cancelled) {
+          setReasonsError(
+            err instanceof Error
+              ? err.message
+              : "Could not load career recommendations. Please try again."
+          );
+        }
+      } finally {
+        if (!cancelled) {
+          setIsLoadingReasons(false);
+        }
+      }
+    }
+
+    loadReasons();
+
+    return () => {
+      cancelled = true;
+    };
+  }, [hydrated, profile, roleResults, skillLevels]);
+
+  const handleSetTargetRole = useCallback(
+    (roleName: string) => {
+      if (!profile) return;
+      const updatedProfile: UserProfile = {
+        ...profile,
+        targetRole: roleName,
+      };
+      localStorage.setItem(STORAGE_PROFILE_KEY, JSON.stringify(updatedProfile));
+      setProfile(updatedProfile);
+    },
+    [profile]
+  );
+
+  if (!hydrated || !profile) {
+    return (
+      <div className="max-w-4xl mx-auto flex items-center justify-center py-16 text-muted-foreground">
+        <Loader2 className="h-5 w-5 animate-spin mr-2 text-indigo-600" />
+        Loading Career Match...
+      </div>
+    );
+  }
+
+  const barChartData = (activeRoleResult?.allSkills ?? []).map((s) => ({
+    name: s.name,
+    "Your level": s.current,
+    "Required level": s.required,
+    statusLabel: s.statusLabel,
+  }));
+
+  const historyChartData = readinessHistory.map((entry, idx) => ({
+    label: formatHistoryTime(entry.time) || `#${idx + 1}`,
+    matchPct: entry.matchPct,
+    role: entry.role,
+  }));
+
+  return (
+    <div className="max-w-5xl mx-auto space-y-8">
+      {/* Header */}
+      <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-4">
+        <div>
+          <h2 className="text-2xl font-semibold tracking-tight text-foreground">
+            Career Match & Skill Gap
+          </h2>
+          <p className="text-sm text-muted-foreground">
+            Match scores are calculated directly from your verified skill levels
+            against industry benchmarks.
+          </p>
+        </div>
+        <Button
+          type="button"
+          onClick={onGoToRoadmap}
+          className="bg-indigo-600 hover:bg-indigo-700 text-white w-fit"
+        >
+          Generate my roadmap
+          <ArrowRight className="ml-2 h-4 w-4" />
+        </Button>
+      </div>
+
+      {/* Progress Panel */}
+      {activeRoleResult && (
+        <div className="grid grid-cols-1 lg:grid-cols-3 gap-4">
+          <Card className="border-border bg-white shadow-xs">
+            <CardHeader className="pb-2">
+              <CardDescription className="flex items-center gap-1.5">
+                <Target className="h-4 w-4 text-indigo-600" />
+                {profile.targetRole === "Not sure"
+                  ? `Top Match Readiness (${activeRoleResult.role})`
+                  : `Readiness for ${activeRoleResult.role}`}
+              </CardDescription>
+              <CardTitle className="text-4xl font-bold text-indigo-600">
+                {activeRoleResult.matchPct}%
+              </CardTitle>
+            </CardHeader>
+            <CardContent className="space-y-3">
+              <Progress value={activeRoleResult.matchPct} className="w-full" />
+              <div className="grid grid-cols-2 gap-2 pt-2 border-t border-border text-xs">
+                <div className="rounded-md bg-slate-50 p-2.5 border border-border">
+                  <p className="text-muted-foreground">Milestones done</p>
+                  <p className="text-base font-semibold text-foreground mt-0.5">
+                    0
+                  </p>
+                </div>
+                <div className="rounded-md bg-slate-50 p-2.5 border border-border">
+                  <p className="text-muted-foreground">Quizzes passed</p>
+                  <p className="text-base font-semibold text-foreground mt-0.5">
+                    0
+                  </p>
+                </div>
+              </div>
+            </CardContent>
+          </Card>
+
+          <Card className="lg:col-span-2 border-border bg-white shadow-xs">
+            <CardHeader className="pb-2">
+              <CardTitle className="text-base flex items-center gap-2">
+                <TrendingUp className="h-4 w-4 text-indigo-600" />
+                Readiness Over Time
+              </CardTitle>
+              <CardDescription>
+                Tracks how your target role readiness evolves as you verify and
+                level up skills.
+              </CardDescription>
+            </CardHeader>
+            <CardContent>
+              <div className="h-44 w-full">
+                <ResponsiveContainer width="100%" height="100%">
+                  <LineChart
+                    data={historyChartData}
+                    margin={{ top: 10, right: 16, left: -12, bottom: 0 }}
+                  >
+                    <CartesianGrid strokeDasharray="3 3" stroke="#e2e8f0" />
+                    <XAxis
+                      dataKey="label"
+                      tick={{ fontSize: 12, fill: "#64748b" }}
+                    />
+                    <YAxis
+                      domain={[0, 100]}
+                      tick={{ fontSize: 12, fill: "#64748b" }}
+                      unit="%"
+                    />
+                    <Tooltip
+                      formatter={(value) => [`${value}%`, "Readiness"]}
+                    />
+                    <Line
+                      type="monotone"
+                      dataKey="matchPct"
+                      stroke="#4f46e5"
+                      strokeWidth={2.5}
+                      dot={{ r: 4, fill: "#4f46e5" }}
+                      activeDot={{ r: 6 }}
+                    />
+                  </LineChart>
+                </ResponsiveContainer>
+              </div>
+            </CardContent>
+          </Card>
+        </div>
+      )}
+
+      {/* Recommended for you (when targetRole === "Not sure") */}
+      {profile.targetRole === "Not sure" && (
+        <section className="space-y-3">
+          <div className="flex items-center gap-2">
+            <Sparkles className="h-5 w-5 text-indigo-600" />
+            <h3 className="text-lg font-semibold text-foreground">
+              Recommended for you
+            </h3>
+          </div>
+
+          {isLoadingReasons && (
+            <Card className="border-border bg-white shadow-xs">
+              <CardContent className="flex items-center justify-center py-8 text-sm text-muted-foreground">
+                <Loader2 className="h-5 w-5 animate-spin mr-2 text-indigo-600" />
+                Analyzing your interests and verified skills to recommend paths...
+              </CardContent>
+            </Card>
+          )}
+
+          {reasonsError && (
+            <div className="flex items-start gap-3 rounded-lg border border-red-200 bg-red-50 p-4 text-sm text-red-800">
+              <AlertCircle className="h-5 w-5 shrink-0 text-red-600 mt-0.5" />
+              <div>
+                <p className="font-medium">Could not load recommendations</p>
+                <p>{reasonsError}</p>
+              </div>
+            </div>
+          )}
+
+          {!isLoadingReasons && careerReasons.length > 0 && (
+            <div className="grid grid-cols-1 md:grid-cols-3 gap-4">
+              {careerReasons.map((rec) => {
+                const scored = roleResults.find(
+                  (r) => r.role.toLowerCase() === rec.role.toLowerCase()
+                );
+                return (
+                  <Card
+                    key={rec.role}
+                    className="border-indigo-200 bg-indigo-50/30 shadow-xs flex flex-col justify-between"
+                  >
+                    <CardHeader className="pb-3">
+                      <div className="flex items-center justify-between gap-2">
+                        <CardTitle className="text-base">{rec.role}</CardTitle>
+                        {scored && (
+                          <Badge className="bg-indigo-600 text-white shrink-0">
+                            {scored.matchPct}%
+                          </Badge>
+                        )}
+                      </div>
+                    </CardHeader>
+                    <CardContent className="space-y-3 text-sm flex-1">
+                      <div>
+                        <p className="font-medium text-foreground text-xs uppercase tracking-wide">
+                          Why it fits
+                        </p>
+                        <p className="text-muted-foreground mt-0.5">
+                          {rec.why_it_fits}
+                        </p>
+                      </div>
+                      <div>
+                        <p className="font-medium text-foreground text-xs uppercase tracking-wide">
+                          First step
+                        </p>
+                        <p className="text-muted-foreground mt-0.5">
+                          {rec.first_step}
+                        </p>
+                      </div>
+                      <div>
+                        <p className="font-medium text-foreground text-xs uppercase tracking-wide">
+                          Starter project
+                        </p>
+                        <p className="text-muted-foreground mt-0.5">
+                          {rec.starter_project}
+                        </p>
+                      </div>
+                    </CardContent>
+                    <div className="p-4 pt-0">
+                      <Button
+                        type="button"
+                        onClick={() => handleSetTargetRole(rec.role)}
+                        className="w-full bg-indigo-600 hover:bg-indigo-700 text-white"
+                      >
+                        Choose this path
+                      </Button>
+                    </div>
+                  </Card>
+                );
+              })}
+            </div>
+          )}
+        </section>
+      )}
+
+      {/* All 6 Role Match Cards */}
+      <section className="space-y-3">
+        <h3 className="text-lg font-semibold text-foreground">
+          All Career Roles
+        </h3>
+        <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-4">
+          {roleResults.map((result) => {
+            const isTarget =
+              profile.targetRole.toLowerCase() === result.role.toLowerCase();
+            return (
+              <Card
+                key={result.role}
+                className={
+                  isTarget
+                    ? "border-indigo-600 ring-1 ring-indigo-600 bg-white shadow-xs"
+                    : "border-border bg-white shadow-xs"
+                }
+              >
+                <CardHeader className="pb-3">
+                  <div className="flex items-start justify-between gap-2">
+                    <CardTitle className="text-base">{result.role}</CardTitle>
+                    <span className="text-lg font-bold text-indigo-600 shrink-0">
+                      {result.matchPct}%
+                    </span>
+                  </div>
+                  <div className="flex items-center gap-2 pt-1">
+                    <Progress value={result.matchPct} className="w-full" />
+                  </div>
+                </CardHeader>
+                <CardContent className="flex items-center justify-between gap-2 pt-0">
+                  <span className="text-xs text-muted-foreground">
+                    {result.strengths.length}/{result.allSkills.length} skills
+                    met
+                  </span>
+                  {isTarget ? (
+                    <Badge className="bg-indigo-50 text-indigo-700 border border-indigo-200">
+                      Target Role
+                    </Badge>
+                  ) : (
+                    <Button
+                      type="button"
+                      size="sm"
+                      variant="outline"
+                      onClick={() => handleSetTargetRole(result.role)}
+                    >
+                      Set as target
+                    </Button>
+                  )}
+                </CardContent>
+              </Card>
+            );
+          })}
+        </div>
+      </section>
+
+      {/* Skill Gap Section for Target Role */}
+      {activeRoleResult && (
+        <section className="space-y-4">
+          <div>
+            <h3 className="text-lg font-semibold text-foreground">
+              Skill Gap Analysis: {activeRoleResult.role}
+            </h3>
+            <p className="text-sm text-muted-foreground">
+              Comparing your current verified levels against required levels
+              (0: None, 1: Aware, 2: Beginner, 3: Intermediate, 4: Job-ready).
+            </p>
+          </div>
+
+          <Card className="border-border bg-white shadow-xs">
+            <CardContent className="pt-6">
+              <div
+                className="w-full"
+                style={{
+                  height: Math.max(
+                    280,
+                    activeRoleResult.allSkills.length * 46
+                  ),
+                }}
+              >
+                <ResponsiveContainer width="100%" height="100%">
+                  <BarChart
+                    data={barChartData}
+                    layout="vertical"
+                    margin={{ top: 8, right: 24, left: 20, bottom: 8 }}
+                  >
+                    <CartesianGrid strokeDasharray="3 3" stroke="#e2e8f0" />
+                    <XAxis
+                      type="number"
+                      domain={[0, 4]}
+                      ticks={[0, 1, 2, 3, 4]}
+                      tickFormatter={(v) => LEVEL_LABELS[Number(v)] ?? String(v)}
+                      tick={{ fontSize: 11, fill: "#64748b" }}
+                    />
+                    <YAxis
+                      type="category"
+                      dataKey="name"
+                      width={165}
+                      tick={{ fontSize: 12, fill: "#1e293b" }}
+                    />
+                    <Tooltip
+                      formatter={(value, name, item) => {
+                        const num = Number(value);
+                        const status =
+                          name === "Your level" && item?.payload?.statusLabel
+                            ? ` — ${item.payload.statusLabel}`
+                            : "";
+                        return `${num} (${LEVEL_LABELS[num] ?? ""})${status}`;
+                      }}
+                    />
+                    <Legend />
+                    <Bar
+                      dataKey="Your level"
+                      fill="#4f46e5"
+                      radius={[0, 4, 4, 0]}
+                      barSize={14}
+                    />
+                    <Bar
+                      dataKey="Required level"
+                      fill="#cbd5e1"
+                      radius={[0, 4, 4, 0]}
+                      barSize={14}
+                    />
+                  </BarChart>
+                </ResponsiveContainer>
+              </div>
+            </CardContent>
+          </Card>
+
+          <div className="grid grid-cols-1 lg:grid-cols-2 gap-4">
+            {/* Top Gaps */}
+            <Card className="border-border bg-white shadow-xs">
+              <CardHeader>
+                <CardTitle className="text-base flex items-center gap-2">
+                  <BookOpen className="h-4 w-4 text-indigo-600" />
+                  Top Gaps ({activeRoleResult.gaps.length})
+                </CardTitle>
+                <CardDescription>
+                  Ranked by importance × skill deficit.
+                </CardDescription>
+              </CardHeader>
+              <CardContent className="space-y-3">
+                {activeRoleResult.gaps.length === 0 ? (
+                  <p className="text-sm text-emerald-700 flex items-center gap-2">
+                    <CheckCircle2 className="h-4 w-4" />
+                    You meet or exceed every skill required for this role!
+                  </p>
+                ) : (
+                  activeRoleResult.gaps.map((gap) => (
+                    <div
+                      key={gap.name}
+                      className="flex flex-col sm:flex-row sm:items-center justify-between gap-2 rounded-lg border border-border p-3"
+                    >
+                      <div className="space-y-1">
+                        <div className="flex items-center gap-2 flex-wrap">
+                          <span className="font-medium text-sm text-foreground">
+                            {gap.name}
+                          </span>
+                          {gap.statusLabel === "Verified" && (
+                            <Badge className="bg-emerald-50 text-emerald-700 border border-emerald-200 text-xs">
+                              <ShieldCheck className="mr-1 h-3 w-3" />
+                              Verified
+                            </Badge>
+                          )}
+                          {gap.statusLabel === "Claimed, not verified" && (
+                            <Badge
+                              variant="secondary"
+                              className="bg-amber-50 text-amber-800 border border-amber-200 text-xs"
+                            >
+                              <ShieldAlert className="mr-1 h-3 w-3" />
+                              Claimed, not verified
+                            </Badge>
+                          )}
+                          {gap.statusLabel === "Not started" && (
+                            <Badge
+                              variant="secondary"
+                              className="bg-slate-100 text-slate-600 border border-slate-200 text-xs"
+                            >
+                              Not started
+                            </Badge>
+                          )}
+                        </div>
+                        <p className="text-xs text-muted-foreground">
+                          Your level: {gap.current} ({LEVEL_LABELS[gap.current]})
+                          {" · "}Required: {gap.required} (
+                          {LEVEL_LABELS[gap.required]})
+                        </p>
+                      </div>
+                    </div>
+                  ))
+                )}
+              </CardContent>
+            </Card>
+
+            {/* Strengths */}
+            <Card className="border-border bg-white shadow-xs">
+              <CardHeader>
+                <CardTitle className="text-base flex items-center gap-2">
+                  <Award className="h-4 w-4 text-emerald-600" />
+                  Strengths ({activeRoleResult.strengths.length})
+                </CardTitle>
+                <CardDescription>
+                  Skills where you already meet or exceed the benchmark.
+                </CardDescription>
+              </CardHeader>
+              <CardContent className="space-y-3">
+                {activeRoleResult.strengths.length === 0 ? (
+                  <p className="text-sm text-muted-foreground">
+                    No benchmark skills met yet — your roadmap will help you
+                    build them step by step.
+                  </p>
+                ) : (
+                  activeRoleResult.strengths.map((str) => (
+                    <div
+                      key={str.name}
+                      className="flex items-center justify-between gap-2 rounded-lg border border-emerald-200 bg-emerald-50/40 p-3"
+                    >
+                      <span className="font-medium text-sm text-foreground">
+                        {str.name}
+                      </span>
+                      <Badge className="bg-emerald-600 text-white text-xs">
+                        Level {str.current} / {str.required} req
+                      </Badge>
+                    </div>
+                  ))
+                )}
+              </CardContent>
+            </Card>
+          </div>
+        </section>
+      )}
+    </div>
+  );
+}

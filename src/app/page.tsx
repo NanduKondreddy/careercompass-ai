@@ -1,9 +1,14 @@
 "use client";
 
-import { useState, useCallback } from "react";
-import { Lock } from "lucide-react";
+import { useState, useCallback, useEffect } from "react";
+import { Lock, Clock } from "lucide-react";
 import { Sidebar, type NavTab } from "@/components/Sidebar";
-import { OnboardingFlow } from "@/components/OnboardingFlow";
+import {
+  OnboardingFlow,
+  STORAGE_PROFILE_KEY,
+  STORAGE_SKILLS_KEY,
+} from "@/components/OnboardingFlow";
+import { CareerMatchView } from "@/components/CareerMatchView";
 import {
   Card,
   CardContent,
@@ -17,9 +22,93 @@ export default function HomePage() {
   const [activeTab, setActiveTab] = useState<NavTab>("Profile");
   const [profileCompleted, setProfileCompleted] = useState(false);
 
+  useEffect(() => {
+    let cancelled = false;
+    queueMicrotask(() => {
+      if (cancelled) return;
+      try {
+        const hasProfile = Boolean(localStorage.getItem(STORAGE_PROFILE_KEY));
+        const hasSkills = Boolean(localStorage.getItem(STORAGE_SKILLS_KEY));
+        if (hasProfile && hasSkills) {
+          setProfileCompleted(true);
+        }
+      } catch {
+        // Ignore storage errors
+      }
+    });
+    return () => {
+      cancelled = true;
+    };
+  }, []);
+
   const handleProfileSaved = useCallback((saved: boolean) => {
     setProfileCompleted(saved);
   }, []);
+
+  const renderContent = () => {
+    if (activeTab === "Profile") {
+      return (
+        <OnboardingFlow
+          onProfileSaved={handleProfileSaved}
+          onContinueToCareerMatch={() => setActiveTab("Career Match")}
+        />
+      );
+    }
+
+    if (!profileCompleted) {
+      return (
+        <div className="max-w-xl mx-auto mt-12">
+          <Card className="border-border bg-white shadow-xs text-center">
+            <CardHeader className="items-center">
+              <div className="flex h-12 w-12 items-center justify-center rounded-full bg-indigo-50 text-indigo-600 mb-2">
+                <Lock className="h-6 w-6" />
+              </div>
+              <CardTitle>{activeTab}</CardTitle>
+              <CardDescription>Complete your profile first</CardDescription>
+            </CardHeader>
+            <CardContent>
+              <Button
+                type="button"
+                onClick={() => setActiveTab("Profile")}
+                className="bg-indigo-600 hover:bg-indigo-700 text-white"
+              >
+                Go to Profile
+              </Button>
+            </CardContent>
+          </Card>
+        </div>
+      );
+    }
+
+    if (activeTab === "Career Match") {
+      return (
+        <CareerMatchView onGoToRoadmap={() => setActiveTab("Roadmap")} />
+      );
+    }
+
+    return (
+      <div className="max-w-xl mx-auto mt-12">
+        <Card className="border-border bg-white shadow-xs text-center">
+          <CardHeader className="items-center">
+            <div className="flex h-12 w-12 items-center justify-center rounded-full bg-indigo-50 text-indigo-600 mb-2">
+              <Clock className="h-6 w-6" />
+            </div>
+            <CardTitle>{activeTab}</CardTitle>
+            <CardDescription>Coming next</CardDescription>
+          </CardHeader>
+          <CardContent>
+            <Button
+              type="button"
+              variant="outline"
+              onClick={() => setActiveTab("Career Match")}
+            >
+              Back to Career Match
+            </Button>
+          </CardContent>
+        </Card>
+      </div>
+    );
+  };
 
   return (
     <div className="min-h-screen flex flex-col md:flex-row bg-slate-50/70 text-foreground">
@@ -30,33 +119,7 @@ export default function HomePage() {
       />
 
       <main className="flex-1 p-6 md:p-10 overflow-y-auto">
-        {activeTab === "Profile" ? (
-          <OnboardingFlow
-            onProfileSaved={handleProfileSaved}
-            onContinueToCareerMatch={() => setActiveTab("Career Match")}
-          />
-        ) : (
-          <div className="max-w-xl mx-auto mt-12">
-            <Card className="border-border bg-white shadow-xs text-center">
-              <CardHeader className="items-center">
-                <div className="flex h-12 w-12 items-center justify-center rounded-full bg-indigo-50 text-indigo-600 mb-2">
-                  <Lock className="h-6 w-6" />
-                </div>
-                <CardTitle>{activeTab}</CardTitle>
-                <CardDescription>Complete your profile first</CardDescription>
-              </CardHeader>
-              <CardContent>
-                <Button
-                  type="button"
-                  onClick={() => setActiveTab("Profile")}
-                  className="bg-indigo-600 hover:bg-indigo-700 text-white"
-                >
-                  Go to Profile
-                </Button>
-              </CardContent>
-            </Card>
-          </div>
-        )}
+        {renderContent()}
       </main>
     </div>
   );

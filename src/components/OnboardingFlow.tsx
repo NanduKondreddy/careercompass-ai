@@ -661,8 +661,8 @@ export function OnboardingFlow({
               <CardTitle>Claimed Skills ({claimedSkills.length})</CardTitle>
               <CardDescription>
                 Merged from your typed skills, resume text, and GitHub. We will
-                verify your top 3 skills with a short 6-question diagnostic
-                quiz.
+                verify your top 3 skills with a short quiz (2 questions per
+                skill).
               </CardDescription>
             </CardHeader>
             <CardContent className="space-y-3">
