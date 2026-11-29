@@ -110,3 +110,32 @@ export interface ReadinessHistoryEntry {
   matchPct: number;
   time: string;
 }
+
+export type MilestoneStatus = "locked" | "ready" | "passed" | "failed";
+
+export interface RoadmapTask {
+  title: string;
+  hours: number;
+  resource_hint: string;
+  done: boolean;
+}
+
+export interface RoadmapWeek {
+  week: number;
+  focus: string;
+  skills: string[];
+  tasks: RoadmapTask[];
+  milestone: string;
+  milestoneStatus: MilestoneStatus;
+  scaledDown?: boolean;
+  quizScore?: number;
+  attempts: number;
+}
+
+export interface StoredRoadmap {
+  role: string;
+  hoursPerWeek: number;
+  targetWeeks: number;
+  weeks: RoadmapWeek[];
+  createdAt: string;
+}

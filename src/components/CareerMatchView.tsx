@@ -40,12 +40,15 @@ import {
   STORAGE_PROFILE_KEY,
   STORAGE_SKILLS_KEY,
 } from "@/components/OnboardingFlow";
+import { STORAGE_ROADMAP_KEY } from "@/components/RoadmapView";
 import { LEVEL_LABELS } from "@/lib/benchmarks";
+import { countMilestonesDone } from "@/lib/roadmap";
 import { scoreAllRoles, getTargetRoleResult } from "@/lib/scoring";
 import type {
   CareerReason,
   ReadinessHistoryEntry,
   SkillLevelRecord,
+  StoredRoadmap,
   UserProfile,
 } from "@/types/career";
 
@@ -80,6 +83,7 @@ export function CareerMatchView({ onGoToRoadmap }: CareerMatchViewProps) {
   const [readinessHistory, setReadinessHistory] = useState<
     ReadinessHistoryEntry[]
   >([]);
+  const [milestonesDone, setMilestonesDone] = useState(0);
   const [isLoadingReasons, setIsLoadingReasons] = useState(false);
   const [reasonsError, setReasonsError] = useState<string | null>(null);
   const [hydrated, setHydrated] = useState(false);
@@ -93,6 +97,7 @@ export function CareerMatchView({ onGoToRoadmap }: CareerMatchViewProps) {
         const rawProfile = localStorage.getItem(STORAGE_PROFILE_KEY);
         const rawSkills = localStorage.getItem(STORAGE_SKILLS_KEY);
         const rawHistory = localStorage.getItem(STORAGE_READINESS_HISTORY_KEY);
+        const rawRoadmap = localStorage.getItem(STORAGE_ROADMAP_KEY);
 
         if (rawProfile) {
           setProfile(JSON.parse(rawProfile) as UserProfile);
@@ -107,6 +112,10 @@ export function CareerMatchView({ onGoToRoadmap }: CareerMatchViewProps) {
           if (Array.isArray(parsedHistory)) {
             setReadinessHistory(parsedHistory);
           }
+        }
+        if (rawRoadmap) {
+          const parsedRoadmap = JSON.parse(rawRoadmap) as StoredRoadmap;
+          setMilestonesDone(countMilestonesDone(parsedRoadmap));
         }
       } catch {
         // Ignore malformed localStorage entries
@@ -350,7 +359,7 @@ export function CareerMatchView({ onGoToRoadmap }: CareerMatchViewProps) {
                 <div className="rounded-md bg-slate-50 p-2.5 border border-border">
                   <p className="text-muted-foreground">Milestones done</p>
                   <p className="text-base font-semibold text-foreground mt-0.5">
-                    0
+                    {milestonesDone}
                   </p>
                 </div>
                 <div className="rounded-md bg-slate-50 p-2.5 border border-border">

@@ -9,6 +9,7 @@ import {
   STORAGE_SKILLS_KEY,
 } from "@/components/OnboardingFlow";
 import { CareerMatchView } from "@/components/CareerMatchView";
+import { RoadmapView } from "@/components/RoadmapView";
 import {
   Card,
   CardContent,
@@ -83,6 +84,14 @@ export default function HomePage() {
     if (activeTab === "Career Match") {
       return (
         <CareerMatchView onGoToRoadmap={() => setActiveTab("Roadmap")} />
+      );
+    }
+
+    if (activeTab === "Roadmap") {
+      return (
+        <RoadmapView
+          onGoToCareerMatch={() => setActiveTab("Career Match")}
+        />
       );
     }
 
