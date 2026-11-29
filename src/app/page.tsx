@@ -1,7 +1,7 @@
 "use client";
 
 import { useState, useCallback, useEffect } from "react";
-import { Lock, Clock, Loader2 } from "lucide-react";
+import { Lock, Loader2 } from "lucide-react";
 import { Sidebar, type NavTab } from "@/components/Sidebar";
 import {
   OnboardingFlow,
@@ -10,6 +10,7 @@ import {
 } from "@/components/OnboardingFlow";
 import { CareerMatchView } from "@/components/CareerMatchView";
 import { RoadmapView } from "@/components/RoadmapView";
+import { ProjectsView } from "@/components/ProjectsView";
 import {
   Card,
   CardContent,
@@ -130,26 +131,9 @@ export default function HomePage() {
     }
 
     return (
-      <div className="max-w-xl mx-auto mt-12">
-        <Card className="border-border bg-white shadow-xs text-center">
-          <CardHeader className="items-center">
-            <div className="flex h-12 w-12 items-center justify-center rounded-full bg-indigo-50 text-indigo-600 mb-2">
-              <Clock className="h-6 w-6" />
-            </div>
-            <CardTitle>{activeTab}</CardTitle>
-            <CardDescription>Coming next</CardDescription>
-          </CardHeader>
-          <CardContent>
-            <Button
-              type="button"
-              variant="outline"
-              onClick={() => handleSelectTab("Career Match")}
-            >
-              Back to Career Match
-            </Button>
-          </CardContent>
-        </Card>
-      </div>
+      <ProjectsView
+        onGoToCareerMatch={() => handleSelectTab("Career Match")}
+      />
     );
   };
 

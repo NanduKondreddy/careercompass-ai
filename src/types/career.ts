@@ -158,3 +158,46 @@ export interface StoredRoadmap {
   weeks: RoadmapWeek[];
   createdAt: string;
 }
+
+export interface ProjectIdea {
+  id: string;
+  title: string;
+  problem: string;
+  skills_proven: string[];
+  estimated_hours: number;
+  difficulty: ExperienceLevel;
+}
+
+export interface PrdDbColumn {
+  name: string;
+  type: string;
+  note: string;
+}
+
+export interface PrdDbTable {
+  table: string;
+  columns: PrdDbColumn[];
+}
+
+export interface PrdApiEndpoint {
+  method: string;
+  path: string;
+  purpose: string;
+}
+
+export interface ProjectPrd {
+  summary: string;
+  user_stories: string[];
+  db_schema: PrdDbTable[];
+  api_endpoints: PrdApiEndpoint[];
+  edge_cases: string[];
+  milestones: string[];
+  milestoneDone?: boolean[];
+  skills_proven: string[];
+}
+
+export interface StoredProjectsData {
+  role: string;
+  projects: ProjectIdea[];
+  prds: Record<string, ProjectPrd>;
+}
