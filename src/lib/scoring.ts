@@ -4,6 +4,7 @@ import type {
   RoleMatchResult,
   RoleSkillGap,
   SkillLevelRecord,
+  StoredRoadmap,
 } from "@/types/career";
 
 export function scoreRole(
@@ -26,9 +27,8 @@ export function scoreRole(
     const v = record ? record.verified_level : 0;
 
     totalWeight += w;
-    if (r > 0) {
-      weightedSum += (w * Math.min(v, r)) / r;
-    }
+    const pointsEarned = r > 0 ? (w * Math.min(v, r)) / r : 0;
+    weightedSum += pointsEarned;
 
     const gapScore = v < r ? w * (r - v) : 0;
     const hasSource = Boolean(record && record.sources && record.sources.length > 0);
@@ -45,6 +45,7 @@ export function scoreRole(
       required: r,
       current: v,
       gapScore,
+      pointsEarned,
       verified: record ? record.verified : false,
       statusLabel,
     });
@@ -62,6 +63,8 @@ export function scoreRole(
   return {
     role: roleBenchmark.role,
     matchPct,
+    totalPoints: weightedSum,
+    totalWeight,
     gaps,
     strengths,
     allSkills,
@@ -88,4 +91,78 @@ export function getTargetRoleResult(
     results.find((r) => r.role.toLowerCase() === targetRole.toLowerCase()) ??
     results[0]
   );
+}
+
+export function getUntickedRemedialHours(
+  roadmap: StoredRoadmap | null
+): number {
+  if (!roadmap || !Array.isArray(roadmap.weeks)) return 0;
+  let total = 0;
+  for (const week of roadmap.weeks) {
+    for (const task of week.tasks) {
+      if (task.remedial && !task.done) {
+        total += task.hours;
+      }
+    }
+  }
+  return Math.round(total * 10) / 10;
+}
+
+const SHORT_MONTHS = [
+  "Jan",
+  "Feb",
+  "Mar",
+  "Apr",
+  "May",
+  "Jun",
+  "Jul",
+  "Aug",
+  "Sep",
+  "Oct",
+  "Nov",
+  "Dec",
+];
+
+export function formatJobReadyDate(input: Date | string): string {
+  const date = typeof input === "string" ? new Date(input) : input;
+  if (Number.isNaN(date.getTime())) return "";
+  const day = date.getDate();
+  const month = SHORT_MONTHS[date.getMonth()];
+  const year = date.getFullYear();
+  return `${day} ${month} ${year}`;
+}
+
+export interface JobReadyEstimate {
+  remainingHours: number;
+  weeksNeeded: number;
+  jobReadyDateIso: string;
+  jobReadyDateLabel: string;
+}
+
+export function calculateJobReadyEstimate(
+  gaps: RoleSkillGap[],
+  hoursPerWeek: number,
+  remedialHours = 0,
+  baseDate: Date = new Date()
+): JobReadyEstimate {
+  const gapHours = gaps.reduce((sum, gap) => {
+    const deficit = Math.max(0, gap.required - gap.current);
+    return sum + deficit * 6;
+  }, 0);
+
+  const remainingHours = Math.max(
+    0,
+    Math.round((gapHours + remedialHours) * 10) / 10
+  );
+  const safeHours = Math.max(1, hoursPerWeek);
+  const weeksNeeded =
+    remainingHours === 0 ? 0 : Math.ceil(remainingHours / safeHours);
+  const readyDate = new Date(baseDate.getTime() + weeksNeeded * 7 * 86400000);
+
+  return {
+    remainingHours,
+    weeksNeeded,
+    jobReadyDateIso: readyDate.toISOString(),
+    jobReadyDateLabel: formatJobReadyDate(readyDate),
+  };
 }

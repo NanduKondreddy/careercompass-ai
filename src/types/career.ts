@@ -86,6 +86,7 @@ export interface RoleSkillGap {
   required: number;
   current: number;
   gapScore: number;
+  pointsEarned: number;
   verified: boolean;
   statusLabel: "Verified" | "Claimed, not verified" | "Not started";
 }
@@ -93,6 +94,8 @@ export interface RoleSkillGap {
 export interface RoleMatchResult {
   role: string;
   matchPct: number;
+  totalPoints: number;
+  totalWeight: number;
   gaps: RoleSkillGap[];
   strengths: RoleSkillGap[];
   allSkills: RoleSkillGap[];
@@ -109,6 +112,7 @@ export interface ReadinessHistoryEntry {
   role: string;
   matchPct: number;
   time: string;
+  jobReadyDate?: string;
 }
 
 export type MilestoneStatus = "locked" | "ready" | "passed" | "failed";

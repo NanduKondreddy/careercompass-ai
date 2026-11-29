@@ -24,6 +24,7 @@ export interface SidebarProgress {
   roadmapExists: boolean;
   prdExists: boolean;
   readinessPct: number | null;
+  jobReadyLabel: string | null;
 }
 
 const NAV_ITEMS: Array<{
@@ -168,9 +169,16 @@ export function Sidebar({
             </div>
 
             {progress.readinessPct !== null && (
-              <Badge className="bg-indigo-50 text-indigo-700 border border-indigo-200 text-xs font-medium">
-                Readiness: {progress.readinessPct}%
-              </Badge>
+              <div className="space-y-1">
+                <Badge className="bg-indigo-50 text-indigo-700 border border-indigo-200 text-xs font-medium">
+                  Readiness: {progress.readinessPct}%
+                </Badge>
+                {progress.jobReadyLabel && (
+                  <p className="text-xs text-slate-600 font-medium">
+                    Job-ready: {progress.jobReadyLabel}
+                  </p>
+                )}
+              </div>
             )}
           </div>
 

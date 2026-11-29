@@ -21,7 +21,12 @@ import {
   ProjectsView,
   STORAGE_PROJECTS_KEY,
 } from "@/components/ProjectsView";
-import { scoreAllRoles, getTargetRoleResult } from "@/lib/scoring";
+import {
+  scoreAllRoles,
+  getTargetRoleResult,
+  calculateJobReadyEstimate,
+  getUntickedRemedialHours,
+} from "@/lib/scoring";
 import {
   Card,
   CardContent,
@@ -74,14 +79,25 @@ function readSidebarProgress(): SidebarProgress {
     );
 
     let readinessPct: number | null = null;
-    if (profileDone) {
+    let jobReadyLabel: string | null = null;
+    if (profileDone && profile) {
       const results = scoreAllRoles(skills);
       const target = getTargetRoleResult(
         results,
-        profile?.targetRole ?? "Not sure"
+        profile.targetRole ?? "Not sure"
       );
       if (target) {
         readinessPct = target.matchPct;
+        const remedialHours = getUntickedRemedialHours(roadmap);
+        const estimate = calculateJobReadyEstimate(
+          target.gaps,
+          profile.hoursPerWeek,
+          remedialHours
+        );
+        jobReadyLabel =
+          estimate.remainingHours === 0
+            ? "Benchmark met"
+            : estimate.jobReadyDateLabel;
       }
     }
 
@@ -91,6 +107,7 @@ function readSidebarProgress(): SidebarProgress {
       roadmapExists,
       prdExists,
       readinessPct,
+      jobReadyLabel,
     };
   } catch {
     return {
@@ -99,6 +116,7 @@ function readSidebarProgress(): SidebarProgress {
       roadmapExists: false,
       prdExists: false,
       readinessPct: null,
+      jobReadyLabel: null,
     };
   }
 }
@@ -112,9 +130,11 @@ export default function HomePage() {
     roadmapExists: false,
     prdExists: false,
     readinessPct: null,
+    jobReadyLabel: null,
   });
   const [hydrated, setHydrated] = useState(false);
   const [resetCounter, setResetCounter] = useState(0);
+  const [regenerateRoadmapTrigger, setRegenerateRoadmapTrigger] = useState(0);
 
   const refreshSidebarProgress = useCallback(() => {
     setSidebarProgress(readSidebarProgress());
@@ -151,6 +171,7 @@ export default function HomePage() {
       roadmapExists: false,
       prdExists: false,
       readinessPct: null,
+      jobReadyLabel: null,
     });
     setActiveTab("Profile");
     setResetCounter((c) => c + 1);
@@ -239,6 +260,10 @@ export default function HomePage() {
       return (
         <CareerMatchView
           onGoToRoadmap={() => handleSelectTab("Roadmap")}
+          onGoToRoadmapAndRegenerate={() => {
+            setRegenerateRoadmapTrigger((c) => c + 1);
+            handleSelectTab("Roadmap");
+          }}
           onProgressChange={refreshSidebarProgress}
         />
       );
@@ -250,6 +275,7 @@ export default function HomePage() {
           onGoToCareerMatch={() => handleSelectTab("Career Match")}
           onGoToProjects={() => handleSelectTab("Projects")}
           onProgressChange={refreshSidebarProgress}
+          regenerateTrigger={regenerateRoadmapTrigger}
         />
       );
     }

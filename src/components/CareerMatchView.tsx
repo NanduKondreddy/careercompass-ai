@@ -25,6 +25,9 @@ import {
   TrendingUp,
   Award,
   BookOpen,
+  Calendar,
+  SlidersHorizontal,
+  X,
 } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import {
@@ -44,10 +47,16 @@ import {
 import { STORAGE_ROADMAP_KEY } from "@/components/RoadmapView";
 import { LEVEL_LABELS } from "@/lib/benchmarks";
 import { countMilestonesDone } from "@/lib/roadmap";
-import { scoreAllRoles, getTargetRoleResult } from "@/lib/scoring";
+import {
+  scoreAllRoles,
+  getTargetRoleResult,
+  calculateJobReadyEstimate,
+  getUntickedRemedialHours,
+} from "@/lib/scoring";
 import type {
   CareerReason,
   ReadinessHistoryEntry,
+  RoleMatchResult,
   SkillLevelRecord,
   StoredRoadmap,
   UserProfile,
@@ -58,6 +67,7 @@ export const STORAGE_READINESS_HISTORY_KEY = "careercompass_readiness_history";
 
 interface CareerMatchViewProps {
   onGoToRoadmap: () => void;
+  onGoToRoadmapAndRegenerate?: () => void;
   onProgressChange?: () => void;
 }
 
@@ -80,6 +90,7 @@ function formatHistoryTime(iso: string): string {
 
 export function CareerMatchView({
   onGoToRoadmap,
+  onGoToRoadmapAndRegenerate,
   onProgressChange,
 }: CareerMatchViewProps) {
   const [profile, setProfile] = useState<UserProfile | null>(null);
@@ -90,6 +101,11 @@ export function CareerMatchView({
   >([]);
   const [milestonesDone, setMilestonesDone] = useState(0);
   const [quizzesPassed, setQuizzesPassed] = useState(0);
+  const [remedialHours, setRemedialHours] = useState(0);
+  const [whatIfHours, setWhatIfHours] = useState(10);
+  const [paceSavedPrompt, setPaceSavedPrompt] = useState(false);
+  const [scoreBreakdownRole, setScoreBreakdownRole] =
+    useState<RoleMatchResult | null>(null);
   const [isLoadingReasons, setIsLoadingReasons] = useState(false);
   const [reasonsError, setReasonsError] = useState<string | null>(null);
   const [expandedRecs, setExpandedRecs] = useState<Record<string, boolean>>({});
@@ -107,7 +123,11 @@ export function CareerMatchView({
         const rawRoadmap = localStorage.getItem(STORAGE_ROADMAP_KEY);
 
         if (rawProfile) {
-          setProfile(JSON.parse(rawProfile) as UserProfile);
+          const parsedProfile = JSON.parse(rawProfile) as UserProfile;
+          setProfile(parsedProfile);
+          setWhatIfHours(
+            Math.min(25, Math.max(5, parsedProfile.hoursPerWeek || 10))
+          );
         }
         if (rawSkills) {
           setSkillLevels(JSON.parse(rawSkills) as SkillLevelRecord[]);
@@ -125,6 +145,7 @@ export function CareerMatchView({
           const passedCount = countMilestonesDone(parsedRoadmap);
           setMilestonesDone(passedCount);
           setQuizzesPassed(passedCount);
+          setRemedialHours(getUntickedRemedialHours(parsedRoadmap));
         }
       } catch {
         // Ignore malformed localStorage entries
@@ -170,10 +191,16 @@ export function CareerMatchView({
           latest.matchPct !== activeRoleResult.matchPct;
 
         if (hasChanged) {
+          const estimate = calculateJobReadyEstimate(
+            activeRoleResult.gaps,
+            profile.hoursPerWeek,
+            remedialHours
+          );
           const nextEntry: ReadinessHistoryEntry = {
             role: activeRoleResult.role,
             matchPct: activeRoleResult.matchPct,
             time: new Date().toISOString(),
+            jobReadyDate: estimate.jobReadyDateIso,
           };
           const updated = [...existing, nextEntry];
           localStorage.setItem(
@@ -190,7 +217,7 @@ export function CareerMatchView({
     return () => {
       cancelled = true;
     };
-  }, [hydrated, profile, activeRoleResult]);
+  }, [hydrated, profile, activeRoleResult, remedialHours]);
 
   // Fetch or load cached career reasons when targetRole === "Not sure"
   useEffect(() => {
@@ -303,6 +330,18 @@ export function CareerMatchView({
     [profile, onProgressChange]
   );
 
+  const handleUseWhatIfPace = useCallback(() => {
+    if (!profile) return;
+    const updatedProfile: UserProfile = {
+      ...profile,
+      hoursPerWeek: whatIfHours,
+    };
+    localStorage.setItem(STORAGE_PROFILE_KEY, JSON.stringify(updatedProfile));
+    setProfile(updatedProfile);
+    setPaceSavedPrompt(true);
+    onProgressChange?.();
+  }, [profile, whatIfHours, onProgressChange]);
+
   if (!hydrated || !profile) {
     return (
       <div className="max-w-4xl mx-auto flex items-center justify-center py-16 text-muted-foreground">
@@ -356,90 +395,236 @@ export function CareerMatchView({
       </div>
 
       {/* Progress Panel */}
-      {activeRoleResult && (
-        <div className="grid grid-cols-1 lg:grid-cols-3 gap-4">
-          <Card className="border-border bg-white shadow-xs">
-            <CardHeader className="pb-2">
-              <CardDescription className="flex items-center gap-1.5">
-                <Target className="h-4 w-4 text-indigo-600" />
-                {profile.targetRole === "Not sure"
-                  ? `Top Match Readiness (${activeRoleResult.role})`
-                  : `Readiness for ${activeRoleResult.role}`}
-              </CardDescription>
-              <CardTitle className="text-4xl font-bold text-indigo-600">
-                {activeRoleResult.matchPct}%
-              </CardTitle>
-            </CardHeader>
-            <CardContent className="space-y-3">
-              <Progress value={activeRoleResult.matchPct} className="w-full" />
-              <div className="grid grid-cols-2 gap-2 pt-2 border-t border-border text-xs">
-                <div className="rounded-md bg-slate-50 p-2.5 border border-border">
-                  <p className="text-muted-foreground">Milestones done</p>
-                  <p className="text-base font-semibold text-foreground mt-0.5">
-                    {milestonesDone}
-                  </p>
-                </div>
-                <div className="rounded-md bg-slate-50 p-2.5 border border-border">
-                  <p className="text-muted-foreground">Quizzes passed</p>
-                  <p className="text-base font-semibold text-foreground mt-0.5">
-                    {quizzesPassed}
-                  </p>
-                </div>
-              </div>
-            </CardContent>
-          </Card>
+      {activeRoleResult && (() => {
+        const currentEstimate = calculateJobReadyEstimate(
+          activeRoleResult.gaps,
+          profile.hoursPerWeek,
+          remedialHours
+        );
+        const whatIfEstimate = calculateJobReadyEstimate(
+          activeRoleResult.gaps,
+          whatIfHours,
+          remedialHours
+        );
+        const weeksDiff =
+          currentEstimate.weeksNeeded - whatIfEstimate.weeksNeeded;
 
-          <Card className="lg:col-span-2 border-border bg-white shadow-xs">
-            <CardHeader className="pb-2">
-              <CardTitle className="text-base flex items-center gap-2">
-                <TrendingUp className="h-4 w-4 text-indigo-600" />
-                Readiness Over Time
-              </CardTitle>
-              <CardDescription>
-                Tracks how your target role readiness evolves as you verify and
-                level up skills.
-              </CardDescription>
-            </CardHeader>
-            <CardContent>
-              <div className="h-44 w-full">
-                <ResponsiveContainer width="100%" height="100%">
-                  <LineChart
-                    data={historyChartData}
-                    margin={{ top: 10, right: 16, left: -12, bottom: 0 }}
-                  >
-                    <CartesianGrid strokeDasharray="3 3" stroke="#e2e8f0" />
-                    <XAxis
-                      dataKey="label"
-                      tick={{ fontSize: 12, fill: "#64748b" }}
+        return (
+          <div className="space-y-4">
+            <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
+              {/* Readiness % Card */}
+              <Card className="border-border bg-white shadow-xs">
+                <CardHeader className="pb-2">
+                  <CardDescription className="flex items-center gap-1.5">
+                    <Target className="h-4 w-4 text-indigo-600" />
+                    {profile.targetRole === "Not sure"
+                      ? `Top Match Readiness (${activeRoleResult.role})`
+                      : `Readiness for ${activeRoleResult.role}`}
+                  </CardDescription>
+                  <div className="flex items-baseline gap-3">
+                    <CardTitle className="text-4xl font-bold text-indigo-600">
+                      {activeRoleResult.matchPct}%
+                    </CardTitle>
+                    <button
+                      type="button"
+                      onClick={() => setScoreBreakdownRole(activeRoleResult)}
+                      className="text-xs font-medium text-indigo-600 hover:text-indigo-800 underline underline-offset-2 cursor-pointer"
+                    >
+                      Why this score?
+                    </button>
+                  </div>
+                </CardHeader>
+                <CardContent className="space-y-3">
+                  <Progress
+                    value={activeRoleResult.matchPct}
+                    className="w-full"
+                  />
+                  <div className="grid grid-cols-2 gap-2 pt-2 border-t border-border text-xs">
+                    <div className="rounded-md bg-slate-50 p-2.5 border border-border">
+                      <p className="text-slate-600">Milestones done</p>
+                      <p className="text-base font-semibold text-foreground mt-0.5">
+                        {milestonesDone}
+                      </p>
+                    </div>
+                    <div className="rounded-md bg-slate-50 p-2.5 border border-border">
+                      <p className="text-slate-600">Quizzes passed</p>
+                      <p className="text-base font-semibold text-foreground mt-0.5">
+                        {quizzesPassed}
+                      </p>
+                    </div>
+                  </div>
+                </CardContent>
+              </Card>
+
+              {/* Job-ready Date + What-if Planner Card */}
+              <Card className="border-border bg-white shadow-xs">
+                <CardHeader className="pb-2">
+                  <CardDescription className="flex items-center gap-1.5">
+                    <Calendar className="h-4 w-4 text-indigo-600" />
+                    Estimated Timeline
+                  </CardDescription>
+                  {currentEstimate.remainingHours === 0 ? (
+                    <CardTitle className="text-xl font-bold text-emerald-700">
+                      You meet the benchmark for this role
+                    </CardTitle>
+                  ) : (
+                    <>
+                      <CardTitle className="text-2xl font-bold text-foreground">
+                        Job-ready by {currentEstimate.jobReadyDateLabel}
+                      </CardTitle>
+                      <p className="text-xs text-slate-600">
+                        {currentEstimate.weeksNeeded} weeks at{" "}
+                        {profile.hoursPerWeek} hrs/week
+                      </p>
+                    </>
+                  )}
+                </CardHeader>
+                <CardContent className="space-y-3 pt-2 border-t border-border">
+                  <div className="space-y-1.5">
+                    <div className="flex items-center justify-between text-xs">
+                      <span className="font-medium text-slate-700 flex items-center gap-1.5">
+                        <SlidersHorizontal className="h-3.5 w-3.5 text-indigo-600" />
+                        What if I study...
+                      </span>
+                      <span className="font-semibold text-indigo-700">
+                        {whatIfHours} hrs/week
+                      </span>
+                    </div>
+                    <input
+                      type="range"
+                      min={5}
+                      max={25}
+                      step={1}
+                      value={whatIfHours}
+                      onChange={(e) => {
+                        setWhatIfHours(Number(e.target.value));
+                        setPaceSavedPrompt(false);
+                      }}
+                      className="w-full accent-indigo-600 cursor-pointer"
                     />
-                    <YAxis
-                      domain={[0, 100]}
-                      tick={{ fontSize: 12, fill: "#64748b" }}
-                      unit="%"
-                    />
-                    <Tooltip
-                      formatter={(value) => [`${value}%`, "Readiness"]}
-                    />
-                    <Line
-                      type="monotone"
-                      dataKey="matchPct"
-                      stroke="#4f46e5"
-                      strokeWidth={2.5}
-                      dot={{ r: 4, fill: "#4f46e5" }}
-                      activeDot={{ r: 6 }}
-                    />
-                  </LineChart>
-                </ResponsiveContainer>
-              </div>
-              {historyChartData.length <= 1 && (
-                <p className="text-xs text-muted-foreground mt-2">
-                  Pass milestone quizzes to see your progress here.
-                </p>
-              )}
-            </CardContent>
-          </Card>
-        </div>
-      )}
+                  </div>
+
+                  {currentEstimate.remainingHours > 0 && (
+                    <div className="rounded-md bg-slate-50 border border-border p-2.5 text-xs space-y-1">
+                      <p className="font-medium text-foreground">
+                        At {whatIfHours} hrs/week: job-ready by{" "}
+                        {whatIfEstimate.jobReadyDateLabel}
+                      </p>
+                      {whatIfHours === profile.hoursPerWeek ? (
+                        <p className="text-slate-600">
+                          Same as your current pace
+                        </p>
+                      ) : weeksDiff > 0 ? (
+                        <p className="font-medium text-emerald-700">
+                          {weeksDiff} week{weeksDiff === 1 ? "" : "s"} earlier
+                        </p>
+                      ) : weeksDiff < 0 ? (
+                        <p className="font-medium text-orange-700">
+                          {Math.abs(weeksDiff)} week
+                          {Math.abs(weeksDiff) === 1 ? "" : "s"} later
+                        </p>
+                      ) : (
+                        <p
+                          className={
+                            whatIfHours > profile.hoursPerWeek
+                              ? "font-medium text-emerald-700"
+                              : "font-medium text-orange-700"
+                          }
+                        >
+                          {whatIfHours > profile.hoursPerWeek
+                            ? "0 weeks earlier"
+                            : "0 weeks later"}
+                        </p>
+                      )}
+                    </div>
+                  )}
+
+                  <div className="flex flex-wrap items-center justify-between gap-2">
+                    <Button
+                      type="button"
+                      size="sm"
+                      variant="outline"
+                      disabled={whatIfHours === profile.hoursPerWeek}
+                      onClick={handleUseWhatIfPace}
+                    >
+                      Use this pace
+                    </Button>
+                    {paceSavedPrompt && (
+                      <div className="flex items-center gap-2 text-xs">
+                        <span className="text-slate-700">
+                          Regenerate your roadmap for the new pace?
+                        </span>
+                        <Button
+                          type="button"
+                          size="sm"
+                          onClick={() =>
+                            onGoToRoadmapAndRegenerate
+                              ? onGoToRoadmapAndRegenerate()
+                              : onGoToRoadmap()
+                          }
+                          className="h-7 bg-indigo-600 hover:bg-indigo-700 text-white text-xs"
+                        >
+                          Regenerate
+                        </Button>
+                      </div>
+                    )}
+                  </div>
+                </CardContent>
+              </Card>
+            </div>
+
+            <Card className="border-border bg-white shadow-xs">
+              <CardHeader className="pb-2">
+                <CardTitle className="text-base flex items-center gap-2">
+                  <TrendingUp className="h-4 w-4 text-indigo-600" />
+                  Readiness Over Time
+                </CardTitle>
+                <CardDescription>
+                  Tracks how your target role readiness evolves as you verify and
+                  level up skills.
+                </CardDescription>
+              </CardHeader>
+              <CardContent>
+                <div className="h-44 w-full">
+                  <ResponsiveContainer width="100%" height="100%">
+                    <LineChart
+                      data={historyChartData}
+                      margin={{ top: 10, right: 16, left: -12, bottom: 0 }}
+                    >
+                      <CartesianGrid strokeDasharray="3 3" stroke="#e2e8f0" />
+                      <XAxis
+                        dataKey="label"
+                        tick={{ fontSize: 12, fill: "#64748b" }}
+                      />
+                      <YAxis
+                        domain={[0, 100]}
+                        tick={{ fontSize: 12, fill: "#64748b" }}
+                        unit="%"
+                      />
+                      <Tooltip
+                        formatter={(value) => [`${value}%`, "Readiness"]}
+                      />
+                      <Line
+                        type="monotone"
+                        dataKey="matchPct"
+                        stroke="#4f46e5"
+                        strokeWidth={2.5}
+                        dot={{ r: 4, fill: "#4f46e5" }}
+                        activeDot={{ r: 6 }}
+                      />
+                    </LineChart>
+                  </ResponsiveContainer>
+                </div>
+                {historyChartData.length <= 1 && (
+                  <p className="text-xs text-slate-600 mt-2">
+                    Pass milestone quizzes to see your progress here.
+                  </p>
+                )}
+              </CardContent>
+            </Card>
+          </div>
+        );
+      })()}
 
       {/* Recommended for you (when targetRole === "Not sure") */}
       {profile.targetRole === "Not sure" && (
@@ -576,9 +761,18 @@ export function CareerMatchView({
                 <CardHeader className="pb-3">
                   <div className="flex items-start justify-between gap-2">
                     <CardTitle className="text-base">{result.role}</CardTitle>
-                    <span className="text-lg font-bold text-indigo-600 shrink-0">
-                      {result.matchPct}%
-                    </span>
+                    <div className="text-right shrink-0">
+                      <span className="text-lg font-bold text-indigo-600 block leading-tight">
+                        {result.matchPct}%
+                      </span>
+                      <button
+                        type="button"
+                        onClick={() => setScoreBreakdownRole(result)}
+                        className="text-[11px] font-medium text-indigo-600 hover:text-indigo-800 underline underline-offset-2 cursor-pointer"
+                      >
+                        Why this score?
+                      </button>
+                    </div>
                   </div>
                   <div className="flex items-center gap-2 pt-1">
                     <Progress value={result.matchPct} className="w-full" />
@@ -886,6 +1080,81 @@ export function CareerMatchView({
           </Button>
         </CardContent>
       </Card>
+
+      {/* Why This Score Dialog */}
+      {scoreBreakdownRole && (
+        <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/50 p-4">
+          <Card className="w-full max-w-2xl bg-white shadow-lg border-border max-h-[85vh] flex flex-col">
+            <CardHeader className="border-b border-border pb-4 flex flex-row items-start justify-between gap-3">
+              <div>
+                <CardTitle className="text-lg">
+                  Score Breakdown: {scoreBreakdownRole.role}
+                </CardTitle>
+                <CardDescription>
+                  Weighted match formula: sum(weight × min(your, required) /
+                  required) ÷ total weight × 100
+                </CardDescription>
+              </div>
+              <button
+                type="button"
+                onClick={() => setScoreBreakdownRole(null)}
+                className="text-slate-600 hover:text-foreground cursor-pointer"
+              >
+                <X className="h-4 w-4" />
+              </button>
+            </CardHeader>
+            <CardContent className="pt-4 overflow-y-auto space-y-4">
+              <div className="rounded-lg border border-border overflow-x-auto">
+                <table className="w-full text-left text-xs sm:text-sm">
+                  <thead className="bg-slate-50 text-xs text-slate-600 border-b border-border">
+                    <tr>
+                      <th className="px-3 py-2.5 font-medium">Skill</th>
+                      <th className="px-3 py-2.5 font-medium">Weight</th>
+                      <th className="px-3 py-2.5 font-medium">Your level</th>
+                      <th className="px-3 py-2.5 font-medium">
+                        Required level
+                      </th>
+                      <th className="px-3 py-2.5 font-medium">
+                        Points earned
+                      </th>
+                    </tr>
+                  </thead>
+                  <tbody className="divide-y divide-border">
+                    {scoreBreakdownRole.allSkills.map((s) => (
+                      <tr key={s.name}>
+                        <td className="px-3 py-2 font-medium text-foreground">
+                          {s.name}
+                        </td>
+                        <td className="px-3 py-2 text-slate-700">{s.weight}</td>
+                        <td className="px-3 py-2 text-slate-700">
+                          {s.current} ({LEVEL_LABELS[s.current]})
+                        </td>
+                        <td className="px-3 py-2 text-slate-700">
+                          {s.required} ({LEVEL_LABELS[s.required]})
+                        </td>
+                        <td className="px-3 py-2 font-mono text-xs text-foreground">
+                          {s.pointsEarned.toFixed(2)} / {s.weight}
+                        </td>
+                      </tr>
+                    ))}
+                  </tbody>
+                </table>
+              </div>
+
+              <div className="rounded-lg border border-indigo-200 bg-indigo-50/50 px-4 py-3 text-sm font-semibold text-indigo-900 flex flex-wrap items-center justify-between gap-2">
+                <span>
+                  Total points / total weight × 100 ={" "}
+                  {scoreBreakdownRole.totalPoints.toFixed(2)} /{" "}
+                  {scoreBreakdownRole.totalWeight} × 100
+                </span>
+                <Badge className="bg-indigo-600 text-white">
+                  {scoreBreakdownRole.matchPct}%
+                </Badge>
+              </div>
+            </CardContent>
+          </Card>
+        </div>
+      )}
     </div>
   );
 }

@@ -37,7 +37,12 @@ import {
 } from "@/components/OnboardingFlow";
 import { STORAGE_READINESS_HISTORY_KEY } from "@/components/CareerMatchView";
 import { benchmarks, LEVEL_LABELS } from "@/lib/benchmarks";
-import { scoreAllRoles, getTargetRoleResult } from "@/lib/scoring";
+import {
+  scoreAllRoles,
+  getTargetRoleResult,
+  calculateJobReadyEstimate,
+  getUntickedRemedialHours,
+} from "@/lib/scoring";
 import {
   calculateGapHoursNeeded,
   getBaseWeekHours,
@@ -61,6 +66,7 @@ interface RoadmapViewProps {
   onGoToCareerMatch: () => void;
   onGoToProjects: () => void;
   onProgressChange?: () => void;
+  regenerateTrigger?: number;
 }
 
 interface CelebrationState {
@@ -68,6 +74,8 @@ interface CelebrationState {
   oldReadiness: number;
   newReadiness: number;
   levelledUp: Array<{ name: string; from: number; to: number }>;
+  jobReadyLabel?: string;
+  daysEarlier?: number;
   replanNotice?: string;
 }
 
@@ -79,6 +87,7 @@ export function RoadmapView({
   onGoToCareerMatch,
   onGoToProjects,
   onProgressChange,
+  regenerateTrigger = 0,
 }: RoadmapViewProps) {
   const [profile, setProfile] = useState<UserProfile | null>(null);
   const [skillLevels, setSkillLevels] = useState<SkillLevelRecord[]>([]);
@@ -289,6 +298,21 @@ export function RoadmapView({
     };
   }, [hydrated, profile, roadmap, isGenerating, errorMessage, generateRoadmap]);
 
+  // Trigger regenerate when navigated from What-if planner
+  useEffect(() => {
+    if (!hydrated || !profile || regenerateTrigger <= 0) return;
+    if (profile.targetRole === "Not sure") return;
+    let cancelled = false;
+    queueMicrotask(() => {
+      if (!cancelled) {
+        generateRoadmap(profile);
+      }
+    });
+    return () => {
+      cancelled = true;
+    };
+  }, [regenerateTrigger, hydrated, profile, generateRoadmap]);
+
   function saveRoadmap(next: StoredRoadmap) {
     localStorage.setItem(STORAGE_ROADMAP_KEY, JSON.stringify(next));
     setRoadmap(next);
@@ -437,6 +461,13 @@ export function RoadmapView({
           concept: item.concept,
         }));
 
+        const oldRemedial = getUntickedRemedialHours(roadmap);
+        const oldEst = calculateJobReadyEstimate(
+          roleResult?.gaps ?? [],
+          profile.hoursPerWeek,
+          oldRemedial
+        );
+
         const updatedWeeks = roadmap.weeks.map((w) => {
           if (w.week !== quizWeek.week) return w;
           return {
@@ -448,9 +479,25 @@ export function RoadmapView({
           };
         });
 
-        saveRoadmap({ ...roadmap, weeks: updatedWeeks });
+        const updatedRoadmap: StoredRoadmap = { ...roadmap, weeks: updatedWeeks };
+        const newRemedial = getUntickedRemedialHours(updatedRoadmap);
+        const newEst = calculateJobReadyEstimate(
+          roleResult?.gaps ?? [],
+          profile.hoursPerWeek,
+          newRemedial
+        );
+        const daysLater = Math.max(
+          0,
+          Math.round(
+            (new Date(newEst.jobReadyDateIso).getTime() -
+              new Date(oldEst.jobReadyDateIso).getTime()) /
+              86400000
+          )
+        );
+
+        saveRoadmap(updatedRoadmap);
         setToastMessage(
-          `Not yet. We added short tasks on ${(uniqueMissed.length > 0 ? uniqueMissed : [quizWeek.focus]).join(", ")} to help you.`
+          `Not yet. We added short tasks on ${(uniqueMissed.length > 0 ? uniqueMissed : [quizWeek.focus]).join(", ")} to help you. Job-ready date moved ${daysLater} days later. Finish the extra tasks to catch up.`
         );
         setQuizWeek(null);
         return;
@@ -520,6 +567,19 @@ export function RoadmapView({
         profile.targetRole
       );
       const newReadiness = nextTargetResult?.matchPct ?? oldReadiness;
+      const currentRemedial = getUntickedRemedialHours(roadmap);
+      const oldEstimate = calculateJobReadyEstimate(
+        roleResult?.gaps ?? [],
+        profile.hoursPerWeek,
+        currentRemedial
+      );
+      const newEstimate = calculateJobReadyEstimate(
+        nextTargetResult?.gaps ?? [],
+        profile.hoursPerWeek,
+        currentRemedial
+      );
+
+      let daysEarlier = 0;
 
       // Push readiness history entry
       try {
@@ -527,12 +587,27 @@ export function RoadmapView({
         const existingHistory: ReadinessHistoryEntry[] = rawHistory
           ? (JSON.parse(rawHistory) as ReadinessHistoryEntry[])
           : [];
+
+        const prevRoleEntry = [...existingHistory]
+          .reverse()
+          .find(
+            (h) =>
+              h.role.toLowerCase() === profile.targetRole.toLowerCase() &&
+              h.jobReadyDate
+          );
+        const prevDateMs = prevRoleEntry?.jobReadyDate
+          ? new Date(prevRoleEntry.jobReadyDate).getTime()
+          : new Date(oldEstimate.jobReadyDateIso).getTime();
+        const nextDateMs = new Date(newEstimate.jobReadyDateIso).getTime();
+        daysEarlier = Math.max(0, Math.round((prevDateMs - nextDateMs) / 86400000));
+
         const nextHistory: ReadinessHistoryEntry[] = [
           ...existingHistory,
           {
             role: profile.targetRole,
             matchPct: newReadiness,
             time: new Date().toISOString(),
+            jobReadyDate: newEstimate.jobReadyDateIso,
           },
         ];
         localStorage.setItem(
@@ -636,6 +711,11 @@ export function RoadmapView({
         oldReadiness,
         newReadiness,
         levelledUp,
+        jobReadyLabel:
+          newEstimate.remainingHours === 0
+            ? "Benchmark met"
+            : newEstimate.jobReadyDateLabel,
+        daysEarlier,
         replanNotice,
       });
       setQuizWeek(null);
@@ -953,6 +1033,17 @@ export function RoadmapView({
             </CardDescription>
           </CardHeader>
           <CardContent className="space-y-2 text-sm">
+            {celebration.jobReadyLabel && (
+              <p className="text-sm font-medium text-emerald-800">
+                {celebration.jobReadyLabel === "Benchmark met"
+                  ? "Job-ready date: You meet the benchmark for this role!"
+                  : `Job-ready date: ${celebration.jobReadyLabel}${
+                      celebration.daysEarlier && celebration.daysEarlier > 0
+                        ? `, ${celebration.daysEarlier} days earlier`
+                        : ""
+                    }`}
+              </p>
+            )}
             {celebration.levelledUp.length > 0 && (
               <div className="flex flex-wrap gap-2">
                 {celebration.levelledUp.map((s) => (
