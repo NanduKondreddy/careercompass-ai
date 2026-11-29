@@ -1,0 +1,91 @@
+{
+  "levels": {
+    "0": "None",
+    "1": "Aware",
+    "2": "Beginner",
+    "3": "Intermediate",
+    "4": "Job-ready"
+  },
+  "roles": [
+    {
+      "role": "Full Stack Developer",
+      "skills": [
+        { "name": "HTML/CSS", "weight": 1, "required": 3 },
+        { "name": "JavaScript", "weight": 2, "required": 3 },
+        { "name": "React", "weight": 2, "required": 3 },
+        { "name": "Node.js/Express", "weight": 2, "required": 3 },
+        { "name": "REST APIs", "weight": 2, "required": 3 },
+        { "name": "SQL/PostgreSQL", "weight": 2, "required": 3 },
+        { "name": "Git", "weight": 1, "required": 3 },
+        { "name": "Authentication", "weight": 1, "required": 2 },
+        { "name": "Deployment", "weight": 1, "required": 2 }
+      ]
+    },
+    {
+      "role": "Frontend Developer",
+      "skills": [
+        { "name": "HTML/CSS", "weight": 2, "required": 4 },
+        { "name": "JavaScript", "weight": 2, "required": 4 },
+        { "name": "TypeScript", "weight": 1, "required": 3 },
+        { "name": "React", "weight": 2, "required": 4 },
+        { "name": "REST APIs", "weight": 1, "required": 2 },
+        { "name": "Responsive Design", "weight": 1, "required": 3 },
+        { "name": "Testing", "weight": 1, "required": 2 },
+        { "name": "Git", "weight": 1, "required": 3 }
+      ]
+    },
+    {
+      "role": "Backend Developer",
+      "skills": [
+        { "name": "Python", "weight": 2, "required": 3 },
+        { "name": "Node.js/Express", "weight": 1, "required": 2 },
+        { "name": "REST APIs", "weight": 2, "required": 4 },
+        { "name": "SQL/PostgreSQL", "weight": 2, "required": 4 },
+        { "name": "Authentication", "weight": 1, "required": 3 },
+        { "name": "System Design", "weight": 1, "required": 2 },
+        { "name": "Docker", "weight": 1, "required": 2 },
+        { "name": "Testing", "weight": 1, "required": 2 },
+        { "name": "Git", "weight": 1, "required": 3 }
+      ]
+    },
+    {
+      "role": "AI/ML Engineer",
+      "skills": [
+        { "name": "Python", "weight": 2, "required": 4 },
+        { "name": "Linear Algebra", "weight": 1, "required": 3 },
+        { "name": "Statistics", "weight": 1, "required": 3 },
+        { "name": "Data Analysis (pandas/NumPy)", "weight": 2, "required": 3 },
+        { "name": "Machine Learning Fundamentals", "weight": 2, "required": 4 },
+        { "name": "Deep Learning", "weight": 2, "required": 3 },
+        { "name": "Model Deployment", "weight": 1, "required": 2 },
+        { "name": "Git", "weight": 1, "required": 3 }
+      ]
+    },
+    {
+      "role": "Data Scientist",
+      "skills": [
+        { "name": "Python", "weight": 2, "required": 3 },
+        { "name": "Statistics", "weight": 2, "required": 4 },
+        { "name": "Linear Algebra", "weight": 1, "required": 2 },
+        { "name": "Data Analysis (pandas/NumPy)", "weight": 2, "required": 4 },
+        { "name": "SQL/PostgreSQL", "weight": 2, "required": 3 },
+        { "name": "Data Visualization", "weight": 1, "required": 3 },
+        { "name": "Machine Learning Fundamentals", "weight": 2, "required": 3 },
+        { "name": "Git", "weight": 1, "required": 2 }
+      ]
+    },
+    {
+      "role": "DevOps/Cloud Engineer",
+      "skills": [
+        { "name": "Linux", "weight": 2, "required": 3 },
+        { "name": "Networking Basics", "weight": 1, "required": 3 },
+        { "name": "Python", "weight": 1, "required": 2 },
+        { "name": "Docker", "weight": 2, "required": 4 },
+        { "name": "Kubernetes", "weight": 1, "required": 3 },
+        { "name": "CI/CD", "weight": 2, "required": 3 },
+        { "name": "Cloud (AWS/GCP/Azure)", "weight": 2, "required": 3 },
+        { "name": "Git", "weight": 1, "required": 3 }
+      ]
+    }
+  ]
+}
