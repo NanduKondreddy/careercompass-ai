@@ -39,6 +39,8 @@ import { benchmarks, LEVEL_LABELS } from "@/lib/benchmarks";
 import { scoreAllRoles, getTargetRoleResult } from "@/lib/scoring";
 import {
   calculateGapHoursNeeded,
+  getBaseWeekHours,
+  getRemedialWeekHours,
   getTotalWeekHours,
 } from "@/lib/roadmap";
 import type {
@@ -64,6 +66,10 @@ interface CelebrationState {
   newReadiness: number;
   levelledUp: Array<{ name: string; from: number; to: number }>;
   replanNotice?: string;
+}
+
+function sleep(ms: number): Promise<void> {
+  return new Promise((resolve) => setTimeout(resolve, ms));
 }
 
 export function RoadmapView({ onGoToCareerMatch }: RoadmapViewProps) {
@@ -95,6 +101,10 @@ export function RoadmapView({ onGoToCareerMatch }: RoadmapViewProps) {
   // Fail toast & Pass celebration state
   const [toastMessage, setToastMessage] = useState<string | null>(null);
   const [celebration, setCelebration] = useState<CelebrationState | null>(null);
+  const [pendingReplanWeek, setPendingReplanWeek] = useState<number | null>(
+    null
+  );
+  const [isReplanning, setIsReplanning] = useState(false);
 
   // Interview prep collapsible state per week
   const [openInterviewWeeks, setOpenInterviewWeeks] = useState<
@@ -513,8 +523,8 @@ export function RoadmapView({ onGoToCareerMatch }: RoadmapViewProps) {
       let replanNotice: string | undefined;
 
       if (remainingUnfinished.length > 0) {
-        try {
-          const replanRes = await fetch("/api/roadmap", {
+        const callReplan = async (useFallbackModel: boolean) => {
+          const res = await fetch("/api/roadmap", {
             method: "POST",
             headers: { "Content-Type": "application/json" },
             body: JSON.stringify({
@@ -533,16 +543,29 @@ export function RoadmapView({ onGoToCareerMatch }: RoadmapViewProps) {
               hoursPerWeek: roadmap.hoursPerWeek,
               targetWeeks: remainingUnfinished.length,
               startWeek: quizWeek.week + 1,
+              metSkills: (nextTargetResult?.strengths ?? []).map((s) => s.name),
+              completedFocuses: finishedOrEarlier.map((w) => w.focus),
+              useFallbackModel,
             }),
           });
-          const replanData = await replanRes.json();
-          if (!replanRes.ok) {
-            throw new Error(replanData.error || "Re-plan failed.");
+          const data = await res.json();
+          if (!res.ok) {
+            throw new Error(data.error || "Re-plan failed.");
+          }
+          return (data.weeks || []) as RoadmapWeek[];
+        };
+
+        try {
+          await sleep(3000);
+          let replannedRaw: RoadmapWeek[];
+          try {
+            replannedRaw = await callReplan(false);
+          } catch {
+            await sleep(5000);
+            replannedRaw = await callReplan(true);
           }
 
-          const replannedWeeks = (
-            (replanData.weeks || []) as RoadmapWeek[]
-          ).map((w) => ({
+          const replannedWeeks = replannedRaw.map((w) => ({
             ...w,
             replannedNote: `Re-planned after Week ${quizWeek.week}`,
           }));
@@ -550,10 +573,14 @@ export function RoadmapView({ onGoToCareerMatch }: RoadmapViewProps) {
           finalWeeks = [...finishedOrEarlier, ...replannedWeeks].sort(
             (a, b) => a.week - b.week
           );
+          setPendingReplanWeek(null);
         } catch {
           replanNotice =
             "Could not re-plan remaining weeks right now; kept your existing plan.";
+          setPendingReplanWeek(quizWeek.week);
         }
+      } else {
+        setPendingReplanWeek(null);
       }
 
       saveRoadmap({ ...roadmap, weeks: finalWeeks });
@@ -578,6 +605,97 @@ export function RoadmapView({ onGoToCareerMatch }: RoadmapViewProps) {
       );
     } finally {
       setIsGradingQuiz(false);
+    }
+  }
+
+  async function handleManualReplan() {
+    if (!roadmap || !profile || pendingReplanWeek === null) return;
+
+    const finishedOrEarlier = roadmap.weeks.filter(
+      (w) => w.week <= pendingReplanWeek || w.milestoneStatus === "passed"
+    );
+    const remainingUnfinished = roadmap.weeks.filter(
+      (w) => w.week > pendingReplanWeek && w.milestoneStatus !== "passed"
+    );
+
+    if (remainingUnfinished.length === 0) {
+      setPendingReplanWeek(null);
+      return;
+    }
+
+    setIsReplanning(true);
+    const nextAllRoles = scoreAllRoles(skillLevels);
+    const nextTargetResult = getTargetRoleResult(
+      nextAllRoles,
+      profile.targetRole
+    );
+
+    const callReplan = async (useFallbackModel: boolean) => {
+      const res = await fetch("/api/roadmap", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({
+          targetRole: profile.targetRole,
+          skillLevels: skillLevels.map((s) => ({
+            name: s.name,
+            verified_level: s.verified_level,
+            verified: s.verified,
+          })),
+          gaps: (nextTargetResult?.gaps ?? []).map((g) => ({
+            name: g.name,
+            current: g.current,
+            required: g.required,
+            weight: g.weight,
+          })),
+          hoursPerWeek: roadmap.hoursPerWeek,
+          targetWeeks: remainingUnfinished.length,
+          startWeek: pendingReplanWeek + 1,
+          metSkills: (nextTargetResult?.strengths ?? []).map((s) => s.name),
+          completedFocuses: finishedOrEarlier.map((w) => w.focus),
+          useFallbackModel,
+        }),
+      });
+      const data = await res.json();
+      if (!res.ok) {
+        throw new Error(data.error || "Re-plan failed.");
+      }
+      return (data.weeks || []) as RoadmapWeek[];
+    };
+
+    try {
+      let replannedRaw: RoadmapWeek[];
+      try {
+        replannedRaw = await callReplan(false);
+      } catch {
+        await sleep(5000);
+        replannedRaw = await callReplan(true);
+      }
+
+      const replannedWeeks = replannedRaw.map((w) => ({
+        ...w,
+        replannedNote: `Re-planned after Week ${pendingReplanWeek}`,
+      }));
+
+      const finalWeeks = [...finishedOrEarlier, ...replannedWeeks].sort(
+        (a, b) => a.week - b.week
+      );
+      saveRoadmap({ ...roadmap, weeks: finalWeeks });
+      setPendingReplanWeek(null);
+      setCelebration((prev) =>
+        prev ? { ...prev, replanNotice: undefined } : null
+      );
+    } catch {
+      setCelebration((prev) =>
+        prev
+          ? {
+              ...prev,
+              replanNotice:
+                "Could not re-plan remaining weeks right now; kept your existing plan.",
+            }
+          : null
+      );
+    } finally {
+      setIsReplanning(false);
     }
   }
 
@@ -805,12 +923,57 @@ export function RoadmapView({ onGoToCareerMatch }: RoadmapViewProps) {
               </div>
             )}
             {celebration.replanNotice && (
-              <p className="text-xs text-amber-800">
-                {celebration.replanNotice}
-              </p>
+              <div className="flex flex-wrap items-center justify-between gap-2 rounded-md border border-amber-200 bg-amber-50 p-2.5 text-xs text-amber-900">
+                <span>{celebration.replanNotice}</span>
+                {pendingReplanWeek !== null && (
+                  <Button
+                    type="button"
+                    size="sm"
+                    variant="outline"
+                    disabled={isReplanning}
+                    onClick={handleManualReplan}
+                    className="h-7 bg-white text-xs"
+                  >
+                    {isReplanning ? (
+                      <>
+                        <Loader2 className="mr-1.5 h-3 w-3 animate-spin" />
+                        Re-planning...
+                      </>
+                    ) : (
+                      "Re-plan now"
+                    )}
+                  </Button>
+                )}
+              </div>
             )}
           </CardContent>
         </Card>
+      )}
+
+      {!celebration && pendingReplanWeek !== null && (
+        <div className="flex flex-wrap items-center justify-between gap-3 rounded-lg border border-amber-300 bg-amber-50 p-4 text-sm text-amber-900">
+          <span>
+            Could not re-plan remaining weeks after Week {pendingReplanWeek};
+            kept your existing plan.
+          </span>
+          <Button
+            type="button"
+            size="sm"
+            variant="outline"
+            disabled={isReplanning}
+            onClick={handleManualReplan}
+            className="bg-white"
+          >
+            {isReplanning ? (
+              <>
+                <Loader2 className="mr-2 h-3.5 w-3.5 animate-spin" />
+                Re-planning...
+              </>
+            ) : (
+              "Re-plan now"
+            )}
+          </Button>
+        </div>
       )}
 
       {/* Hours Warning Card */}
@@ -883,7 +1046,8 @@ export function RoadmapView({ onGoToCareerMatch }: RoadmapViewProps) {
           {roadmap.weeks.map((week) => {
             const isExpanded = Boolean(expandedWeeks[week.week]);
             const isCurrent = week.week === currentWeekNumber;
-            const totalHours = getTotalWeekHours(week);
+            const baseHours = getBaseWeekHours(week);
+            const remedialHours = getRemedialWeekHours(week);
             const completedCount = week.tasks.filter((t) => t.done).length;
             const allTasksDone =
               week.tasks.length > 0 && completedCount === week.tasks.length;
@@ -957,7 +1121,10 @@ export function RoadmapView({ onGoToCareerMatch }: RoadmapViewProps) {
                             className="text-xs font-normal"
                           >
                             <Clock className="mr-1 h-3 w-3" />
-                            {totalHours} / {roadmap.hoursPerWeek} hrs
+                            {baseHours} / {roadmap.hoursPerWeek} hrs
+                            {remedialHours > 0
+                              ? ` + ${remedialHours} hrs remedial`
+                              : ""}
                           </Badge>
                           {week.scaledDown && (
                             <Badge

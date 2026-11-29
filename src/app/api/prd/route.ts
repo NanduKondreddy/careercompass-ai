@@ -1,7 +1,8 @@
 import { NextResponse } from "next/server";
 import { Type, type Schema } from "@google/genai";
 import { z } from "zod";
-import { generateStructuredJson } from "@/lib/gemini";
+import { benchmarks } from "@/lib/benchmarks";
+import { generateStructuredJson, getAiErrorDetails } from "@/lib/gemini";
 
 const RequestSchema = z.object({
   title: z.string().trim().min(1),
@@ -127,7 +128,22 @@ export async function POST(request: Request) {
     const { title, problem, estimatedHours, experienceLevel, targetRole } =
       parsed.data;
 
-    const prompt = `Write a PRD for this portfolio project: ${title} — ${problem}, for a ${experienceLevel} student targeting ${targetRole}. Return JSON only: {"summary": string, "user_stories": [string], "db_schema": [{"table": string, "columns": [{"name": string, "type": string, "note": string}]}], "api_endpoints": [{"method": string, "path": string, "purpose": string}], "edge_cases": [string], "milestones": [string], "skills_proven": [string]}. Keep it buildable by one student in ${estimatedHours} hours. 5 to 8 user stories, 2 to 4 tables, 5 to 8 endpoints, 5 edge cases, 4 milestones.`;
+    const roleBenchmark = benchmarks.roles.find(
+      (r) => r.role.toLowerCase() === targetRole.toLowerCase()
+    );
+    const roleSkillNames = roleBenchmark
+      ? roleBenchmark.skills.map((s) => s.name)
+      : [];
+    const roleSkillMap = new Map(
+      roleSkillNames.map((n) => [n.toLowerCase(), n])
+    );
+
+    const skillsConstraint =
+      roleSkillNames.length > 0
+        ? ` skills_proven must only use names from this list: ${roleSkillNames.join(", ")}.`
+        : "";
+
+    const prompt = `Write a PRD for this portfolio project: ${title} — ${problem}, for a ${experienceLevel} student targeting ${targetRole}. Return JSON only: {"summary": string, "user_stories": [string], "db_schema": [{"table": string, "columns": [{"name": string, "type": string, "note": string}]}], "api_endpoints": [{"method": string, "path": string, "purpose": string}], "edge_cases": [string], "milestones": [string], "skills_proven": [string]}. Keep it buildable by one student in ${estimatedHours} hours. 5 to 8 user stories, 2 to 4 tables, 5 to 8 endpoints, 5 edge cases, 4 milestones.${skillsConstraint}`;
 
     const result = await generateStructuredJson({
       prompt,
@@ -135,13 +151,25 @@ export async function POST(request: Request) {
       zodSchema: PrdResponseSchema,
     });
 
+    const filteredSkills =
+      roleSkillNames.length > 0
+        ? Array.from(
+            new Set(
+              result.skills_proven
+                .map((s) => roleSkillMap.get(s.trim().toLowerCase()))
+                .filter((s): s is string => Boolean(s))
+            )
+          )
+        : result.skills_proven;
+
     return NextResponse.json({
       ...result,
+      skills_proven:
+        filteredSkills.length > 0 ? filteredSkills : roleSkillNames.slice(0, 3),
       milestoneDone: result.milestones.map(() => false),
     });
   } catch (error) {
-    const message =
-      error instanceof Error ? error.message : "Failed to generate PRD.";
-    return NextResponse.json({ error: message }, { status: 500 });
+    const { status, message } = getAiErrorDetails(error);
+    return NextResponse.json({ error: message }, { status });
   }
 }

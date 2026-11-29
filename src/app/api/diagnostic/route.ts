@@ -1,7 +1,7 @@
 import { NextResponse } from "next/server";
 import { Type, type Schema } from "@google/genai";
 import { z } from "zod";
-import { generateStructuredJson } from "@/lib/gemini";
+import { generateStructuredJson, getAiErrorDetails } from "@/lib/gemini";
 
 const RequestSchema = z.object({
   skills: z.array(z.string().trim().min(1)).min(1).max(3),
@@ -80,10 +80,7 @@ export async function POST(request: Request) {
 
     return NextResponse.json(result);
   } catch (error) {
-    const message =
-      error instanceof Error
-        ? error.message
-        : "Failed to generate diagnostic quiz.";
-    return NextResponse.json({ error: message }, { status: 500 });
+    const { status, message } = getAiErrorDetails(error);
+    return NextResponse.json({ error: message }, { status });
   }
 }

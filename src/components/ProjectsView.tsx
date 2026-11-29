@@ -483,7 +483,7 @@ export function ProjectsView({ onGoToCareerMatch }: ProjectsViewProps) {
                 {selectedPrd.db_schema.map((table) => (
                   <div
                     key={table.table}
-                    className="rounded-lg border border-border overflow-hidden"
+                    className="rounded-lg border border-border overflow-x-auto"
                   >
                     <div className="bg-slate-50 px-3.5 py-2 border-b border-border font-mono text-xs font-semibold text-indigo-700">
                       {table.table}

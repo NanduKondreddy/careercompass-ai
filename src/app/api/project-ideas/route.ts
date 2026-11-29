@@ -2,7 +2,7 @@ import { NextResponse } from "next/server";
 import { Type, type Schema } from "@google/genai";
 import { z } from "zod";
 import { benchmarks } from "@/lib/benchmarks";
-import { generateStructuredJson } from "@/lib/gemini";
+import { generateStructuredJson, getAiErrorDetails } from "@/lib/gemini";
 
 const RequestSchema = z.object({
   targetRole: z.string().trim().min(1),
@@ -133,10 +133,7 @@ export async function POST(request: Request) {
 
     return NextResponse.json({ projects });
   } catch (error) {
-    const message =
-      error instanceof Error
-        ? error.message
-        : "Failed to generate project ideas.";
-    return NextResponse.json({ error: message }, { status: 500 });
+    const { status, message } = getAiErrorDetails(error);
+    return NextResponse.json({ error: message }, { status });
   }
 }

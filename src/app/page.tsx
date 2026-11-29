@@ -31,6 +31,23 @@ export default function HomePage() {
   const [activeTab, setActiveTab] = useState<NavTab>("Profile");
   const [profileCompleted, setProfileCompleted] = useState(false);
   const [hydrated, setHydrated] = useState(false);
+  const [resetCounter, setResetCounter] = useState(0);
+
+  const handleResetAll = useCallback(() => {
+    try {
+      const keysToRemove = Object.keys(localStorage).filter((k) =>
+        k.startsWith("careercompass_")
+      );
+      for (const key of keysToRemove) {
+        localStorage.removeItem(key);
+      }
+    } catch {
+      // Ignore storage errors
+    }
+    setProfileCompleted(false);
+    setActiveTab("Profile");
+    setResetCounter((c) => c + 1);
+  }, []);
 
   const handleSelectTab = useCallback((tab: NavTab) => {
     setActiveTab(tab);
@@ -85,6 +102,7 @@ export default function HomePage() {
     if (activeTab === "Profile") {
       return (
         <OnboardingFlow
+          key={resetCounter}
           onProfileSaved={handleProfileSaved}
           onContinueToCareerMatch={() => handleSelectTab("Career Match")}
         />
@@ -143,9 +161,10 @@ export default function HomePage() {
         activeTab={activeTab}
         onSelectTab={handleSelectTab}
         profileCompleted={profileCompleted}
+        onResetAll={handleResetAll}
       />
 
-      <main className="flex-1 p-6 md:p-10 overflow-y-auto">
+      <main className="flex-1 min-w-0 p-4 sm:p-6 md:p-10 overflow-y-auto overflow-x-hidden">
         {renderContent()}
       </main>
     </div>

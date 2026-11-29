@@ -312,7 +312,14 @@ export function CareerMatchView({ onGoToRoadmap }: CareerMatchViewProps) {
     statusLabel: s.statusLabel,
   }));
 
-  const historyChartData = readinessHistory.map((entry, idx) => ({
+  const roleHistory = activeRoleResult
+    ? readinessHistory.filter(
+        (entry) =>
+          entry.role.toLowerCase() === activeRoleResult.role.toLowerCase()
+      )
+    : [];
+
+  const historyChartData = roleHistory.map((entry, idx) => ({
     label: formatHistoryTime(entry.time) || `#${idx + 1}`,
     matchPct: entry.matchPct,
     role: entry.role,
@@ -417,6 +424,11 @@ export function CareerMatchView({ onGoToRoadmap }: CareerMatchViewProps) {
                   </LineChart>
                 </ResponsiveContainer>
               </div>
+              {historyChartData.length <= 1 && (
+                <p className="text-xs text-muted-foreground mt-2">
+                  Pass milestone quizzes to see your progress here.
+                </p>
+              )}
             </CardContent>
           </Card>
         </div>

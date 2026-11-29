@@ -1,7 +1,7 @@
 import { NextResponse } from "next/server";
 import { Type, type Schema } from "@google/genai";
 import { z } from "zod";
-import { generateStructuredJson } from "@/lib/gemini";
+import { generateStructuredJson, getAiErrorDetails } from "@/lib/gemini";
 
 const RequestSchema = z.object({
   milestone: z.string().trim().min(1),
@@ -64,28 +64,17 @@ export async function POST(request: Request) {
       zodSchema: RemedialResponseSchema,
     });
 
-    // Ensure total remedial hours do not exceed spareHours
+    // Round remedial task hours to nearest 0.5 (minimum 0.5) and fit spareHours
     const total = result.remedial_tasks.reduce((s, t) => s + t.hours, 0);
-    const tasks =
-      total > spareHours && total > 0
-        ? result.remedial_tasks.map((t) => ({
-            ...t,
-            hours: Math.max(
-              0.5,
-              Math.floor(((t.hours * spareHours) / total) * 10) / 10
-            ),
-          }))
-        : result.remedial_tasks.map((t) => ({
-            ...t,
-            hours: Math.round(t.hours * 10) / 10,
-          }));
+    const scale = total > spareHours && total > 0 ? spareHours / total : 1;
+    const tasks = result.remedial_tasks.map((t) => ({
+      ...t,
+      hours: Math.max(0.5, Math.round(t.hours * scale * 2) / 2),
+    }));
 
     return NextResponse.json({ remedial_tasks: tasks });
   } catch (error) {
-    const message =
-      error instanceof Error
-        ? error.message
-        : "Failed to generate remedial tasks.";
-    return NextResponse.json({ error: message }, { status: 500 });
+    const { status, message } = getAiErrorDetails(error);
+    return NextResponse.json({ error: message }, { status });
   }
 }

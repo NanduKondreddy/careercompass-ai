@@ -66,6 +66,20 @@ export function getTotalWeekHours(week: RoadmapWeek): number {
   return Math.round(sum * 10) / 10;
 }
 
+export function getBaseWeekHours(week: RoadmapWeek): number {
+  const sum = week.tasks
+    .filter((t) => !t.remedial)
+    .reduce((acc, t) => acc + t.hours, 0);
+  return Math.round(sum * 10) / 10;
+}
+
+export function getRemedialWeekHours(week: RoadmapWeek): number {
+  const sum = week.tasks
+    .filter((t) => t.remedial)
+    .reduce((acc, t) => acc + t.hours, 0);
+  return Math.round(sum * 10) / 10;
+}
+
 export function countMilestonesDone(roadmap: StoredRoadmap | null): number {
   if (!roadmap || !Array.isArray(roadmap.weeks)) return 0;
   return roadmap.weeks.filter((w) => w.milestoneStatus === "passed").length;

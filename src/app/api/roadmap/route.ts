@@ -2,7 +2,7 @@ import { NextResponse } from "next/server";
 import { Type, type Schema } from "@google/genai";
 import { z } from "zod";
 import { benchmarks } from "@/lib/benchmarks";
-import { generateStructuredJson } from "@/lib/gemini";
+import { generateStructuredJson, getAiErrorDetails } from "@/lib/gemini";
 import { normalizeWeekHours } from "@/lib/roadmap";
 import type { RoadmapWeek } from "@/types/career";
 
@@ -30,6 +30,9 @@ const RequestSchema = z.object({
   hoursPerWeek: z.number().min(1).max(80),
   targetWeeks: z.number().int().min(1).max(104),
   startWeek: z.number().int().min(1).optional().default(1),
+  metSkills: z.array(z.string()).optional().default([]),
+  completedFocuses: z.array(z.string()).optional().default([]),
+  useFallbackModel: z.boolean().optional().default(false),
 });
 
 const RoadmapResponseSchema = z.object({
@@ -108,6 +111,9 @@ export async function POST(request: Request) {
       hoursPerWeek,
       targetWeeks,
       startWeek,
+      metSkills,
+      completedFocuses,
+      useFallbackModel,
     } = parsed.data;
 
     if (targetRole === "Not sure") {
@@ -136,29 +142,41 @@ export async function POST(request: Request) {
     const skillLevelsText =
       skillLevels.length > 0
         ? skillLevels
-            .map(
-              (s) =>
-                `${s.name}: level ${s.verified_level}/4 (${s.verified ? "verified" : "claimed"})`
-            )
-            .join(", ")
+          .map(
+            (s) =>
+              `${s.name}: level ${s.verified_level}/4 (${s.verified ? "verified" : "claimed"})`
+          )
+          .join(", ")
         : "None yet";
 
     const gapsText =
       gaps.length > 0
         ? gaps
-            .map(
-              (g) =>
-                `${g.name} (current ${g.current}/4, required ${g.required}/4, weight ${g.weight})`
-            )
-            .join(", ")
+          .map(
+            (g) =>
+              `${g.name} (current ${g.current}/4, required ${g.required}/4, weight ${g.weight})`
+          )
+          .join(", ")
         : "All required skills already met — focus on portfolio projects and mastery";
 
-    const prompt = `Create a week-by-week learning roadmap. Target role: ${roleBenchmark.role}. Current verified levels: ${skillLevelsText}. Ranked gaps: ${gapsText}. Hours per week: ${hoursPerWeek}. Weeks: ${targetWeeks}. Return JSON only: {"weeks": [{"week": int, "focus": string, "skills": [string], "tasks": [{"title": string, "hours": number, "resource_hint": string}], "milestone": string}]}. Rules: total task hours each week must not exceed ${hoursPerWeek}. Start with the biggest gaps that other skills depend on. Group weeks into phases like foundations, core skills, applied project. The last week or weeks are an end-to-end portfolio project. Tasks must be concrete actions a student can finish. Only use skill names from this list in the skills field: ${roleSkillNames.join(", ")}.`;
+    const replanAdditions = [
+      metSkills.length > 0
+        ? `These skills are already at the required level, do not plan more work on them: ${metSkills.join(", ")}.`
+        : "",
+      completedFocuses.length > 0
+        ? `These topics were already completed, do not repeat them: ${completedFocuses.join(", ")}.`
+        : "",
+    ]
+      .filter(Boolean)
+      .join(" ");
+
+    const prompt = `Create a week-by-week learning roadmap. Target role: ${roleBenchmark.role}. Current verified levels: ${skillLevelsText}. Ranked gaps: ${gapsText}. Hours per week: ${hoursPerWeek}. Weeks: ${targetWeeks}. Return JSON only: {"weeks": [{"week": int, "focus": string, "skills": [string], "tasks": [{"title": string, "hours": number, "resource_hint": string}], "milestone": string}]}. Rules: total task hours each week must not exceed ${hoursPerWeek}. Start with the biggest gaps that other skills depend on. Group weeks into phases like foundations, core skills, applied project. The last week or weeks are an end-to-end portfolio project. Tasks must be concrete actions a student can finish. Only use skill names from this list in the skills field: ${roleSkillNames.join(", ")}.${replanAdditions ? ` ${replanAdditions}` : ""}`;
 
     const aiResult = await generateStructuredJson({
       prompt,
       responseSchema: geminiResponseSchema,
       zodSchema: RoadmapResponseSchema,
+      useFallbackModel,
     });
 
     const normalizedWeeks: RoadmapWeek[] = aiResult.weeks.map((w, idx) => {
@@ -191,10 +209,8 @@ export async function POST(request: Request) {
       createdAt: new Date().toISOString(),
     });
   } catch (error) {
-    const message =
-      error instanceof Error
-        ? error.message
-        : "Failed to generate learning roadmap.";
-    return NextResponse.json({ error: message }, { status: 500 });
+    console.error("[/api/roadmap] Error:", error);
+    const { status, message } = getAiErrorDetails(error);
+    return NextResponse.json({ error: message }, { status });
   }
 }

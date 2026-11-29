@@ -62,6 +62,69 @@ const EXPERIENCE_LEVELS: ExperienceLevel[] = [
   "Advanced",
 ];
 
+interface DemoPersona {
+  label: string;
+  name: string;
+  education: string;
+  year: string;
+  interests: string;
+  skills: string;
+  experienceLevel: ExperienceLevel;
+  targetRole: string;
+  hoursPerWeek: string;
+  targetWeeks: string;
+  githubUsername: string;
+  resumeText: string;
+}
+
+const DEMO_PERSONAS: Record<string, DemoPersona> = {
+  undecided: {
+    label: "Undecided student",
+    name: "Aarav Mehta",
+    education: "B.Tech Computer Science",
+    year: "2nd Year",
+    interests: "Artificial Intelligence, Problem Solving",
+    skills: "Python, Basic Mathematics",
+    experienceLevel: "Beginner",
+    targetRole: "Not sure",
+    hoursPerWeek: "8",
+    targetWeeks: "8",
+    githubUsername: "",
+    resumeText:
+      "Second year CSE student. Built a small Python script to analyse my exam marks with lists and loops. Completed a basic statistics course.",
+  },
+  fullstack: {
+    label: "Aspiring Full Stack Developer",
+    name: "Priya Nair",
+    education: "B.Tech Information Technology",
+    year: "3rd Year",
+    interests: "Web Applications, System Architecture",
+    skills: "HTML, CSS, JavaScript",
+    experienceLevel: "Beginner",
+    targetRole: "Full Stack Developer",
+    hoursPerWeek: "10",
+    targetWeeks: "12",
+    githubUsername: "",
+    resumeText:
+      "Built a personal portfolio website with HTML, CSS and vanilla JavaScript. Made a weather widget that fetches data from a public API.",
+  },
+  tight: {
+    label: "Tight timeline",
+    name: "Priya Nair",
+    education: "B.Tech Information Technology",
+    year: "3rd Year",
+    interests: "Web Applications, System Architecture",
+    skills: "HTML, CSS, JavaScript",
+    experienceLevel: "Beginner",
+    targetRole: "Full Stack Developer",
+    hoursPerWeek: "3",
+    targetWeeks: "4",
+    githubUsername: "",
+    resumeText:
+      "Built a personal portfolio website with HTML, CSS and vanilla JavaScript. Made a weather widget that fetches data from a public API.",
+  },
+};
+
 export function OnboardingFlow({
   onProfileSaved,
   onContinueToCareerMatch,
@@ -101,6 +164,25 @@ export function OnboardingFlow({
   const [isAnalyzing, setIsAnalyzing] = useState(false);
   const [isGeneratingQuiz, setIsGeneratingQuiz] = useState(false);
   const [errorMessage, setErrorMessage] = useState<string | null>(null);
+  const [selectedPersona, setSelectedPersona] = useState<string>("");
+
+  function handleLoadDemoPersona(key: string) {
+    const persona = DEMO_PERSONAS[key];
+    if (!persona) return;
+    setSelectedPersona(key);
+    setName(persona.name);
+    setEducation(persona.education);
+    setYear(persona.year);
+    setInterestsInput(persona.interests);
+    setSkillsInput(persona.skills);
+    setExperienceLevel(persona.experienceLevel);
+    setTargetRole(persona.targetRole);
+    setHoursPerWeek(persona.hoursPerWeek);
+    setTargetWeeks(persona.targetWeeks);
+    setGithubUsername(persona.githubUsername);
+    setResumeText(persona.resumeText);
+    setErrorMessage(null);
+  }
 
   // Hydrate from localStorage on mount
   useEffect(() => {
@@ -407,6 +489,39 @@ export function OnboardingFlow({
 
   return (
     <div className="max-w-3xl mx-auto space-y-6">
+      {step === "form" && skillLevels.length === 0 && (
+        <div className="rounded-xl border border-indigo-200 bg-gradient-to-br from-indigo-50 via-white to-white p-6 shadow-xs space-y-3">
+          <div>
+            <h1 className="text-2xl sm:text-3xl font-bold tracking-tight text-foreground">
+              CareerCompass AI
+            </h1>
+            <p className="text-sm sm:text-base text-indigo-700 font-medium mt-1">
+              Know where you stand. Know what to do next.
+            </p>
+          </div>
+          <div className="flex flex-wrap gap-2 pt-1">
+            <Badge
+              variant="secondary"
+              className="bg-white border border-indigo-200 text-slate-700"
+            >
+              1. Verify your skills
+            </Badge>
+            <Badge
+              variant="secondary"
+              className="bg-white border border-indigo-200 text-slate-700"
+            >
+              2. See your career match
+            </Badge>
+            <Badge
+              variant="secondary"
+              className="bg-white border border-indigo-200 text-slate-700"
+            >
+              3. Follow an adaptive roadmap
+            </Badge>
+          </div>
+        </div>
+      )}
+
       <div className="flex flex-col sm:flex-row sm:items-center sm:justify-between gap-2">
         <div>
           <h2 className="text-2xl font-semibold tracking-tight text-foreground">
@@ -440,12 +555,36 @@ export function OnboardingFlow({
 
       {step === "form" && (
         <Card className="border-border bg-white shadow-xs">
-          <CardHeader>
-            <CardTitle>Your Profile</CardTitle>
-            <CardDescription>
-              Tell us about your background, target role, and experience so we
-              can extract and verify your skills.
-            </CardDescription>
+          <CardHeader className="flex flex-col sm:flex-row sm:items-center sm:justify-between gap-4">
+            <div>
+              <CardTitle>Your Profile</CardTitle>
+              <CardDescription>
+                Tell us about your background, target role, and experience so we
+                can extract and verify your skills.
+              </CardDescription>
+            </div>
+            <div className="w-full sm:w-64 shrink-0 space-y-1">
+              <Label className="text-xs text-muted-foreground">
+                Load demo persona
+              </Label>
+              <Select
+                value={selectedPersona}
+                onValueChange={(val) => {
+                  if (val) handleLoadDemoPersona(val);
+                }}
+              >
+                <SelectTrigger className="w-full">
+                  <SelectValue placeholder="Load demo persona..." />
+                </SelectTrigger>
+                <SelectContent>
+                  {Object.entries(DEMO_PERSONAS).map(([key, p]) => (
+                    <SelectItem key={key} value={key}>
+                      {p.label}
+                    </SelectItem>
+                  ))}
+                </SelectContent>
+              </Select>
+            </div>
           </CardHeader>
           <form onSubmit={handleAnalyzeProfile}>
             <CardContent className="space-y-5">
