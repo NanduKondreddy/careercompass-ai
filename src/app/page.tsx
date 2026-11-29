@@ -278,7 +278,6 @@ export default function HomePage() {
     if (activeTab === "Career Match") {
       return (
         <CareerMatchView
-          language={language}
           onGoToRoadmap={() => handleSelectTab("Roadmap")}
           onGoToRoadmapAndRegenerate={() => {
             setRegenerateRoadmapTrigger((c) => c + 1);
@@ -293,6 +292,7 @@ export default function HomePage() {
       return (
         <RoadmapView
           language={language}
+          onLanguageChange={handleLanguageChange}
           onGoToCareerMatch={() => handleSelectTab("Career Match")}
           onGoToProjects={() => handleSelectTab("Projects")}
           onProgressChange={refreshSidebarProgress}
@@ -303,7 +303,6 @@ export default function HomePage() {
 
     return (
       <ProjectsView
-        language={language}
         onGoToCareerMatch={() => handleSelectTab("Career Match")}
         onProgressChange={refreshSidebarProgress}
       />
@@ -311,17 +310,18 @@ export default function HomePage() {
   };
 
   return (
-    <div className="min-h-screen flex flex-col md:flex-row bg-slate-50/70 text-foreground">
+    <div className="h-screen overflow-hidden flex flex-col md:flex-row bg-slate-50/70 text-foreground">
       <Sidebar
         activeTab={activeTab}
         onSelectTab={handleSelectTab}
         progress={sidebarProgress}
-        language={language}
-        onLanguageChange={handleLanguageChange}
         onResetAll={handleResetAll}
       />
 
-      <main className="flex-1 min-w-0 p-4 sm:p-6 md:p-10 overflow-y-auto overflow-x-hidden">
+      <main
+        id="main-scroll-container"
+        className="flex-1 min-h-0 md:h-screen min-w-0 p-4 sm:p-6 md:p-10 overflow-y-auto overflow-x-hidden"
+      >
         {renderContent()}
       </main>
     </div>

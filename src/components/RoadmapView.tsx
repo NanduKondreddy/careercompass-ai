@@ -19,6 +19,7 @@ import {
   X,
   ArrowRight,
   Map as MapIcon,
+  Languages,
 } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import {
@@ -45,7 +46,10 @@ import {
   calculateJobReadyEstimate,
   getUntickedRemedialHours,
 } from "@/lib/scoring";
-import type { GuidanceLanguage } from "@/lib/language";
+import {
+  GUIDANCE_LANGUAGES,
+  type GuidanceLanguage,
+} from "@/lib/language";
 import {
   calculateGapHoursNeeded,
   getBaseWeekHours,
@@ -68,6 +72,7 @@ export const STORAGE_ROADMAP_KEY = "careercompass_roadmap";
 
 interface RoadmapViewProps {
   language: GuidanceLanguage;
+  onLanguageChange: (language: GuidanceLanguage) => void;
   onGoToCareerMatch: () => void;
   onGoToProjects: () => void;
   onProgressChange?: () => void;
@@ -90,6 +95,7 @@ function sleep(ms: number): Promise<void> {
 
 export function RoadmapView({
   language,
+  onLanguageChange,
   onGoToCareerMatch,
   onGoToProjects,
   onProgressChange,
@@ -1055,24 +1061,44 @@ export function RoadmapView({
         </div>
 
         <div className="flex flex-col items-start sm:items-end gap-1.5">
-          <Button
-            type="button"
-            variant="outline"
-            disabled={isGenerating}
-            onClick={() => generateRoadmap(profile)}
-          >
-            {isGenerating ? (
-              <>
-                <Loader2 className="mr-2 h-4 w-4 animate-spin" />
-                Regenerating...
-              </>
-            ) : (
-              <>
-                <RefreshCw className="mr-2 h-4 w-4" />
-                Regenerate in {language}
-              </>
-            )}
-          </Button>
+          <div className="flex flex-wrap items-center gap-2">
+            <label className="inline-flex items-center gap-1.5 rounded-lg border border-slate-200 bg-white px-2.5 py-1.5 text-xs font-medium text-slate-700 shadow-2xs">
+              <Languages className="h-3.5 w-3.5 text-indigo-600" />
+              <span className="sr-only">Guidance language</span>
+              <select
+                value={language}
+                onChange={(e) =>
+                  onLanguageChange(e.target.value as GuidanceLanguage)
+                }
+                className="bg-transparent text-xs font-medium text-slate-800 focus:outline-none cursor-pointer"
+              >
+                {GUIDANCE_LANGUAGES.map((lang) => (
+                  <option key={lang} value={lang}>
+                    {lang}
+                  </option>
+                ))}
+              </select>
+            </label>
+
+            <Button
+              type="button"
+              variant="outline"
+              disabled={isGenerating}
+              onClick={() => generateRoadmap(profile)}
+            >
+              {isGenerating ? (
+                <>
+                  <Loader2 className="mr-2 h-4 w-4 animate-spin" />
+                  Regenerating...
+                </>
+              ) : (
+                <>
+                  <RefreshCw className="mr-2 h-4 w-4" />
+                  Regenerate in {language}
+                </>
+              )}
+            </Button>
+          </div>
           <span className="text-xs text-slate-600">
             New guidance will be generated in {language}
           </span>
